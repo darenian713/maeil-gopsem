@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#2f5d8a">
+  <title>매일 곱셈 20</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">매일 곱셈 20</div>
+    <div class="top-info" id="top-info" hidden>
+      <span class="chip" id="top-student"></span>
+      <span class="chip strong" id="top-progress"></span>
+      <span class="chip" id="top-timer">00:00</span>
+    </div>
+    <button class="btn ghost small" id="btn-home" hidden>처음으로</button>
+  </header>
+
+  <!-- 첫 화면 -->
+  <main id="screen-start" class="screen">
+    <div class="card start-card">
+      <h1>오늘의 곱셈 20문제</h1>
+      <p class="muted" id="start-date"></p>
+      <label class="field">
+        <span>내 번호</span>
+        <input id="student-no" type="number" inputmode="numeric" min="1" max="99" placeholder="번호">
+      </label>
+      <button class="btn primary big" id="btn-start">시작하기</button>
+      <p class="muted small" id="start-msg"></p>
+    </div>
+  </main>
+
+  <!-- 풀이 화면 -->
+  <main id="screen-solve" class="screen" hidden>
+    <section class="solve-main">
+      <div class="toolbar" role="toolbar" aria-label="펜 도구">
+        <button class="tool active" data-tool="pen" title="펜">✏️ 펜</button>
+        <button class="tool" data-tool="eraser" title="지우개">🧽 지우개</button>
+        <button class="tool" id="btn-undo" title="되돌리기">↩️ 되돌리기</button>
+        <button class="tool" id="btn-clear" title="전체 지우기">🗑️ 전체 지우기</button>
+        <span class="spacer"></span>
+        <button class="tool toggle" id="btn-penonly" title="펜 전용 모드">🖊️ 펜 전용</button>
+      </div>
+      <div class="board-host" id="board-host"></div>
+      <div class="feedback" id="feedback" aria-live="polite"></div>
+    </section>
+    <aside class="solve-side">
+      <div class="type-label" id="type-label"></div>
+      <div class="answer-wrap">
+        <div class="answer-label" id="answer-label">답</div>
+        <div class="answer-box" id="answer-box"></div>
+      </div>
+      <div class="keypad" id="keypad"></div>
+      <div class="side-actions" id="side-actions"></div>
+    </aside>
+  </main>
+
+  <!-- 결과 화면 -->
+  <main id="screen-result" class="screen" hidden>
+    <div class="card result-card">
+      <h1>오늘의 결과</h1>
+      <div class="score"><span id="res-score">0</span><small> / <span id="res-total">20</span></small></div>
+      <div class="res-stats">
+        <div><b id="res-fixed">0</b><span>고쳐서 맞힘</span></div>
+        <div><b id="res-failed">0</b><span>오답 노트</span></div>
+        <div><b id="res-time">00:00</b><span>걸린 시간</span></div>
+        <div><b id="res-best">-</b><span>최고 기록</span></div>
+      </div>
+      <p class="celebrate" id="res-record" hidden>🎉 최고 기록을 넘었어요!</p>
+      <p class="res-mistake" id="res-mistake"></p>
+      <h2>문제별 결과 <small class="muted">누르면 내 풀이를 볼 수 있어요</small></h2>
+      <div class="res-grid" id="res-grid"></div>
+      <button class="btn primary" id="btn-result-home">처음으로</button>
+    </div>
+  </main>
+
+  <!-- 풀이 다시 보기 -->
+  <div class="modal" id="modal" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <b id="modal-title"></b>
+        <button class="btn ghost small" id="modal-close">닫기</button>
+      </div>
+      <div class="modal-board" id="modal-board"></div>
+      <div class="modal-foot">
+        <span id="modal-info" class="muted"></span>
+        <button class="btn small" id="modal-sol">정답 풀이 보기</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
