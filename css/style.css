@@ -55,7 +55,7 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 
 /* 풀이 화면 */
 #screen-solve { display: flex; gap: 14px; padding: 14px; }
-.solve-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.solve-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
 .toolbar { display: flex; gap: 8px; flex-wrap: wrap; }
 .toolbar.disabled { opacity: .45; pointer-events: none; }
 .tool {
@@ -100,7 +100,8 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 .feedback.info { background: #e9f7ef; color: #1d5e37; }
 .hint { margin-top: 6px; font-weight: 800; font-size: 1.15rem; }
 
-.solve-side { width: 300px; display: flex; flex-direction: column; gap: 10px; }
+.solve-side { width: 300px; display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+.solve-side .feedback { font-size: 1rem; }
 .type-label { font-weight: 800; color: var(--primary); text-align: center; }
 .answer-wrap { background: #fff; border-radius: var(--radius); padding: 10px 14px; }
 .answer-label { font-size: .9rem; color: var(--muted); font-weight: 700; }
@@ -160,7 +161,8 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 /* 세로 화면(탭 세로) */
 @media (max-aspect-ratio: 1/1) {
   #screen-solve { flex-direction: column; }
-  .solve-side { width: 100%; display: grid; grid-template-columns: 1fr 1.4fr; grid-template-areas: "label keypad" "answer keypad" "actions keypad"; align-content: start; }
+  .solve-side { width: 100%; display: grid; grid-template-columns: 1fr 1.4fr; grid-template-areas: "label keypad" "answer keypad" "actions keypad" "feedback keypad"; align-content: start; overflow: visible; }
+  .solve-side .feedback { grid-area: feedback; }
   .type-label { grid-area: label; }
   .answer-wrap { grid-area: answer; }
   .keypad { grid-area: keypad; }

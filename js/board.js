@@ -68,9 +68,21 @@ export class Board {
     host.append(this.el);
     if (!this.readOnly) this.bindPointer();
     this.fit();
+    // 둘레(안내 글, 화면 돌리기 등)가 바뀌어 풀이판 자리가 달라지면 다시 맞춘다
+    if (typeof ResizeObserver !== 'undefined') {
+      this.hostSize = [host.clientWidth, host.clientHeight];
+      this.ro = new ResizeObserver(() => {
+        const size = [host.clientWidth, host.clientHeight];
+        if (size[0] === this.hostSize[0] && size[1] === this.hostSize[1]) return;
+        this.hostSize = size;
+        cancelAnimationFrame(this.roRaf);
+        this.roRaf = requestAnimationFrame(() => this.fit());
+      });
+      this.ro.observe(host);
+    }
   }
 
-  destroy() { clearInterval(this.solTimer); this.host.innerHTML = ''; }
+  destroy() { clearInterval(this.solTimer); this.ro?.disconnect(); cancelAnimationFrame(this.roRaf); this.host.innerHTML = ''; }
 
   // ---------- 크기와 그리기 ----------
   fit() {
