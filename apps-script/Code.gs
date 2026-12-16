@@ -3,6 +3,7 @@
  *   3단계: 손글씨 인식 (Gemini)
  *   4단계: 번호·비밀번호 로그인, 구글 시트 기록 저장, 쉬는 날(학사 달력)
  *   5단계: 오답 노트, 유형별 정답률·실수 유형 통계
+ *   6단계: 교사 화면 (반 현황, 학생 관리, 문제 설정, 학사 달력, CSV)
  *
  * 구글 시트에서 [확장 프로그램 → Apps Script]로 만들면 그 시트에 저장한다.
  * (따로 만든 프로젝트라면 스크립트 속성 SHEET_ID에 시트 ID를 넣는다.)
@@ -19,6 +20,7 @@
  *   APP_TOKEN             (선택) 로그인 없이 인식을 부를 때 쓰는 값 (인식 시험 등)
  *   SHEET_ID              (선택) 시트에서 만든 프로젝트가 아닐 때만
  *   SESSION_SECRET        (자동) setup()이 만든다. 바꾸면 모든 학생이 다시 로그인해야 한다
+ *   TEACHER_PASSWORD      (6단계 필수) 교사 화면 비밀번호. 바꾸면 교사 화면에 다시 로그인
  */
 
 const DEFAULTS = {
@@ -32,7 +34,8 @@ const LOGIN_MAX_FAILS = 5;     // 이만큼 틀리면
 const LOGIN_LOCK_SEC = 600;    // 10분 잠금
 
 const SHEETS = {
-  students: { name: '학생', head: ['번호', '이름', '비밀번호(4자리)', '사용(Y/N)'] },
+  students: { name: '학생', head: ['번호', '이름', '비밀번호(4자리)', '사용(Y/N)', '유형별 문제 수(비우면 기본)'] },
+  settings: { name: '설정', head: ['항목', '값', '설명'] },
   records: { name: '문제기록', head: ['id', '날짜', '번호', '순서', '문제', '유형', '정답', '입력한 답', '시도 횟수', '결과', '실수 유형', '걸린 시간(초)', '복습', '저장 시각'] },
   days: { name: '하루기록', head: ['id', '날짜', '번호', '점수', '문제 수', '고쳐서 맞힘', '오답 노트', '걸린 시간(초)', '완료', '저장 시각'] },
   strokes: { name: '손글씨', head: ['id', '날짜', '번호', '순서', '문제', '펜 획(압축)', '저장 시각'] },
@@ -68,6 +71,15 @@ function doPost(e) {
       case 'login': return json_(login_(req));
       case 'me': return json_(withSession_(req, function (st) { return { ok: true, profile: profile_(st) }; }));
       case 'save': return json_(withSession_(req, function (st) { return save_(st, req.items || []); }));
+      case 'strokes': return json_(strokesFor_(req));
+      case 'teacherLogin': return json_(teacherLogin_(req));
+      case 'dashboard': return json_(withTeacher_(req, dashboard_));
+      case 'studentDetail': return json_(withTeacher_(req, function () { return studentDetail_(req.no); }));
+      case 'getAdmin': return json_(withTeacher_(req, getAdmin_));
+      case 'saveStudents': return json_(withTeacher_(req, function () { return saveStudents_(req.students); }));
+      case 'saveSettings': return json_(withTeacher_(req, function () { return saveSettings_(req.settings); }));
+      case 'saveHolidays': return json_(withTeacher_(req, function () { return saveHolidays_(req.holidays); }));
+      case 'export': return json_(withTeacher_(req, function () { return export_(req.from, req.to); }));
       case 'recognize':
         if (!canRecognize_(req)) return json_({ ok: false, error: 'unauthorized' });
         return json_(recognize_(req));
@@ -95,6 +107,9 @@ function sheet_(key) {
     sh.setFrozenRows(1);
     // 날짜·번호·비밀번호가 숫자나 날짜로 바뀌지 않게 글자 형식으로
     sh.getRange(1, 1, 1000, Math.min(def.head.length, 4)).setNumberFormat('@');
+  } else if (sh.getRange(1, def.head.length, 1, 1).getValues()[0][0] !== def.head[def.head.length - 1]) {
+    // 예전 버전 시트에 새 칸 제목 붙이기
+    sh.getRange(1, 1, 1, def.head.length).setValues([def.head]);
   }
   return sh;
 }
@@ -147,7 +162,8 @@ function students_() {
   return rows_('students')
     .filter(function (r) { return String(r[0]).trim() !== '' && String(r[3]).trim().toUpperCase() !== 'N'; })
     .map(function (r) {
-      return { no: Number(r[0]), name: String(r[1]).trim(), pw: String(r[2]).trim().replace(/\.0$/, '').padStart(4, '0') };
+      return { no: Number(r[0]), name: String(r[1]).trim(), pw: String(r[2]).trim().replace(/\.0$/, '').padStart(4, '0'),
+        counts: parseCounts_(r[4]) };
     });
 }
 function findStudent_(no) {
@@ -231,7 +247,7 @@ function profile_(st) {
         mistakes: codesOf_(r[8]), resolved: String(r[9]) === 'Y', resolvedDate: dateStr_(r[10]) || null, reviews: Number(r[11]) || 0 };
     });
   return { no: st.no, name: st.name, history: history, holidays: holidays_(), recentKeys: recentKeys, today: today,
-    stats: stats, wrongNotes: wrongNotes };
+    stats: stats, wrongNotes: wrongNotes, settings: studentSettings_(st) };
 }
 
 // 쉬는 날 목록 (기간은 하루씩 펼친다. 앞뒤 1년만)
@@ -425,4 +441,238 @@ function testGemini() {
   const whitePng = 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAS0lEQVR42u3PMQ0AAAwDoPo33UrYvQQckD4XAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAYHLAMpT0sIcNbcEAAAAAElFTkSuQmCC';
   const r = recognize_({ rows: 1, cols: 1, image: whitePng });
   Logger.log(JSON.stringify(r)); // 기대값: {"ok":true,"rows":[[""]],...}
+}
+
+// =====================================================================
+// 6단계: 설정
+// =====================================================================
+const TYPE_KEYS = ['3x1', '2x2', '3x2', '3x3'];
+const DEFAULT_APP_SETTINGS = { counts: { '3x1': 3, '2x2': 3, '3x2': 7, '3x3': 7 }, maxAttempts: 3, penOnly: true, aiEnabled: true };
+
+// "3x1:3, 2x2:3, 3x2:7, 3x3:7" ↔ { '3x1': 3, ... }
+function parseCounts_(text) {
+  const out = {};
+  String(text || '').split(',').forEach(function (part) {
+    const m = part.trim().match(/^(\dx\d)\s*:\s*(\d+)$/);
+    if (m && TYPE_KEYS.indexOf(m[1]) >= 0) out[m[1]] = Math.min(20, Number(m[2]));
+  });
+  return Object.keys(out).length ? TYPE_KEYS.reduce(function (o, k) { o[k] = out[k] || 0; return o; }, {}) : null;
+}
+function formatCounts_(c) {
+  return c ? TYPE_KEYS.map(function (k) { return k + ':' + (Number(c[k]) || 0); }).join(', ') : '';
+}
+function cleanCounts_(c) {
+  if (!c) return null;
+  const out = {};
+  let total = 0;
+  TYPE_KEYS.forEach(function (k) { out[k] = Math.max(0, Math.min(20, Number(c[k]) | 0)); total += out[k]; });
+  return total > 0 && total <= 40 ? out : null;
+}
+
+function appSettings_() {
+  const s = JSON.parse(JSON.stringify(DEFAULT_APP_SETTINGS));
+  rows_('settings').forEach(function (r) {
+    const k = String(r[0]).trim(), v = String(r[1]).trim();
+    if (k === '유형별 문제 수') s.counts = parseCounts_(v) || s.counts;
+    if (k === '문제당 시도 횟수') s.maxAttempts = Math.max(1, Math.min(5, Number(v) || 3));
+    if (k === '펜 전용 모드') s.penOnly = v.toUpperCase() !== 'N';
+    if (k === 'AI 손글씨 인식') s.aiEnabled = v.toUpperCase() !== 'N';
+  });
+  return s;
+}
+
+function studentSettings_(st) {
+  const s = appSettings_();
+  return { counts: st.counts || s.counts, maxAttempts: s.maxAttempts, penOnly: s.penOnly, aiEnabled: s.aiEnabled };
+}
+
+function rewrite_(key, rows) {
+  const sh = sheet_(key);
+  const n = SHEETS[key].head.length;
+  const last = sh.getLastRow();
+  if (last >= 2) sh.getRange(2, 1, last - 1, n).setValues(Array.from({ length: last - 1 }, function () { return Array(n).fill(''); }));
+  if (rows.length) sh.getRange(2, 1, rows.length, n).setValues(rows);
+}
+
+function saveSettings_(x) {
+  const s = appSettings_();
+  const counts = cleanCounts_(x && x.counts) || s.counts;
+  rewrite_('settings', [
+    ['유형별 문제 수', formatCounts_(counts), '기본 문제 수. 학생 탭에서 학생마다 따로 정할 수 있어요'],
+    ['문제당 시도 횟수', String(Math.max(1, Math.min(5, Number(x.maxAttempts) || 3))), '이만큼 틀리면 정답 풀이를 보여 줘요 (1~5)'],
+    ['펜 전용 모드', x.penOnly === false ? 'N' : 'Y', 'Y면 손바닥 터치를 무시해요. 학생이 탭에서 바꿀 수 있어요'],
+    ['AI 손글씨 인식', x.aiEnabled === false ? 'N' : 'Y', 'N이면 학생이 칸별 숫자를 직접 넣어요'],
+  ]);
+  return { ok: true, settings: appSettings_() };
+}
+
+// =====================================================================
+// 6단계: 교사 로그인
+// =====================================================================
+const TEACHER_TOKEN_HOURS = 12;
+function teacherLogin_(req) {
+  const pw = prop_('TEACHER_PASSWORD');
+  if (!pw) return { ok: false, error: 'no_teacher_pw' };
+  const cache = CacheService.getScriptCache();
+  const fails = Number(cache.get('tfail') || 0);
+  if (fails >= LOGIN_MAX_FAILS) return { ok: false, error: 'locked' };
+  if (String(req.pw || '') !== pw) {
+    cache.put('tfail', String(fails + 1), LOGIN_LOCK_SEC);
+    return { ok: false, error: 'wrong', left: Math.max(0, LOGIN_MAX_FAILS - fails - 1) };
+  }
+  cache.remove('tfail');
+  const issued = String(Date.now());
+  return { ok: true, token: 't.' + issued + '.' + sign_('teacher|' + issued + '|' + pw) };
+}
+function checkTeacher_(token) {
+  const p = String(token || '').split('.');
+  const pw = prop_('TEACHER_PASSWORD');
+  if (p.length !== 3 || p[0] !== 't' || !pw) return false;
+  if (Date.now() - Number(p[1]) > TEACHER_TOKEN_HOURS * 3600e3) return false;
+  return sign_('teacher|' + p[1] + '|' + pw) === p[2];
+}
+function withTeacher_(req, fn) {
+  if (!checkTeacher_(req.teacher)) return { ok: false, error: 'unauthorized' };
+  return fn();
+}
+
+// =====================================================================
+// 6단계: 반 현황
+// =====================================================================
+function isSchoolDay_(date, hol) {
+  const p = date.split('-').map(Number);
+  const dow = new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay();
+  return dow !== 0 && dow !== 6 && !hol[date];
+}
+// 학교 가는 날만 세는 연속 학습 일수 (화면 js/calendar.js와 같은 규칙)
+function streak_(done, hol, today) {
+  let d = today;
+  if (isSchoolDay_(today, hol) && !done[today]) d = shift_(today, -1);
+  let n = 0;
+  for (let g = 0; g < 800; g++) {
+    if (!isSchoolDay_(d, hol)) { d = shift_(d, -1); continue; }
+    if (!done[d]) break;
+    n++;
+    d = shift_(d, -1);
+  }
+  return n;
+}
+
+function dashboard_() {
+  const today = today_();
+  const hol = {};
+  holidays_().forEach(function (d) { hol[d] = true; });
+  const from14 = shift_(today, -14);
+  const days = rows_('days'), recs = rows_('records'), wrong = rows_('wrong');
+  const all = rows_('students').filter(function (r) { return String(r[0]).trim() !== ''; });
+  const classMistakes = {};
+  const students = all.map(function (r) {
+    const no = Number(r[0]);
+    const mine = days.filter(function (x) { return Number(x[2]) === no; });
+    const done = {};
+    mine.forEach(function (x) { done[dateStr_(x[1])] = true; });
+    const t = mine.filter(function (x) { return dateStr_(x[1]) === today; })[0];
+    // 오늘 아직 다 안 풀었으면 지금까지 푼 문제 수
+    const todayRecs = recs.filter(function (x) { return Number(x[2]) === no && dateStr_(x[1]) === today; });
+    const mist = {};
+    recs.forEach(function (x) {
+      if (Number(x[2]) !== no || dateStr_(x[1]) < from14) return;
+      codesOf_(x[10]).forEach(function (m) { mist[m] = (mist[m] || 0) + 1; classMistakes[m] = (classMistakes[m] || 0) + 1; });
+    });
+    const top = Object.keys(mist).sort(function (a, b) { return mist[b] - mist[a]; })[0] || null;
+    return {
+      no: no, name: String(r[1]).trim(), active: String(r[3]).trim().toUpperCase() !== 'N',
+      today: t ? { done: true, score: Number(t[3]), total: Number(t[4]), ms: Number(t[7]) * 1000 }
+        : { done: false, solved: todayRecs.length },
+      streak: streak_(done, hol, today),
+      topMistake: top, mistakes: mist,
+      openNotes: wrong.filter(function (x) { return Number(x[2]) === no && String(x[9]) !== 'Y'; }).length,
+    };
+  }).sort(function (a, b) { return a.no - b.no; });
+  return { ok: true, today: today, schoolDay: isSchoolDay_(today, hol), students: students, classMistakes: classMistakes };
+}
+
+function studentDetail_(no) {
+  const r = rows_('students').filter(function (x) { return Number(x[0]) === Number(no); })[0];
+  if (!r) return { ok: false, error: 'not_found' };
+  const st = { no: Number(r[0]), name: String(r[1]).trim(), pw: '', counts: parseCounts_(r[4]) };
+  const prof = profile_(st);
+  const strokes = rows_('strokes').filter(function (x) { return Number(x[2]) === st.no; })
+    .map(function (x) { return { date: dateStr_(x[1]), idx: Number(x[3]) - 1, problem: String(x[4]) }; });
+  const problems = rows_('records').filter(function (x) { return Number(x[2]) === st.no; })
+    .map(function (x) {
+      return { date: dateStr_(x[1]), idx: Number(x[3]) - 1, problem: String(x[4]), type: String(x[5]), answers: String(x[7]),
+        status: RESULT_CODE[String(x[9])] || '', mistakes: codesOf_(x[10]), sec: Number(x[11]) || 0 };
+    });
+  return { ok: true, student: { no: st.no, name: st.name }, history: prof.history, stats: prof.stats,
+    wrongNotes: prof.wrongNotes, strokes: strokes, problems: problems };
+}
+
+// 손글씨 한 문제: 교사는 누구 것이든, 학생은 자기 것만
+function strokesFor_(req) {
+  let no = Number(req.no);
+  if (!checkTeacher_(req.teacher)) {
+    const st = checkToken_(req.session);
+    if (!st) return { ok: false, error: 'unauthorized' };
+    no = st.no;
+  }
+  const id = String(req.date) + '-' + no + '-' + (Number(req.idx) | 0);
+  const row = rows_('strokes').filter(function (x) { return String(x[0]) === id; })[0];
+  return row ? { ok: true, data: String(row[5]) } : { ok: false, error: 'not_found' };
+}
+
+// =====================================================================
+// 6단계: 학생 관리, 학사 달력, 내려받기
+// =====================================================================
+function getAdmin_() {
+  const students = rows_('students').filter(function (r) { return String(r[0]).trim() !== ''; }).map(function (r) {
+    return { no: Number(r[0]), name: String(r[1]).trim(), pw: String(r[2]).trim().replace(/\.0$/, '').padStart(4, '0'),
+      active: String(r[3]).trim().toUpperCase() !== 'N', counts: parseCounts_(r[4]) };
+  }).sort(function (a, b) { return a.no - b.no; });
+  const holidays = rows_('holidays').filter(function (r) { return dateStr_(r[0]); }).map(function (r) {
+    return { start: dateStr_(r[0]), end: dateStr_(r[1]), name: String(r[2] || '') };
+  });
+  return { ok: true, students: students, settings: appSettings_(), holidays: holidays, today: today_() };
+}
+
+function saveStudents_(list) {
+  if (!Array.isArray(list)) return { ok: false, error: 'bad_input' };
+  const seen = {};
+  const rows = [];
+  for (let i = 0; i < list.length; i++) {
+    const x = list[i];
+    const no = Number(x.no);
+    if (!(no >= 1 && no <= 99) || seen[no]) return { ok: false, error: 'bad_no', no: x.no };
+    if (!/^\d{4}$/.test(String(x.pw || ''))) return { ok: false, error: 'bad_pw', no: no };
+    seen[no] = true;
+    rows.push([String(no), String(x.name || '').trim().slice(0, 20), String(x.pw), x.active === false ? 'N' : 'Y', formatCounts_(cleanCounts_(x.counts))]);
+  }
+  rows.sort(function (a, b) { return Number(a[0]) - Number(b[0]); });
+  rewrite_('students', rows);
+  return { ok: true };
+}
+
+function saveHolidays_(list) {
+  if (!Array.isArray(list)) return { ok: false, error: 'bad_input' };
+  const re = /^\d{4}-\d{2}-\d{2}$/;
+  const rows = list.filter(function (h) { return re.test(h.start); }).map(function (h) {
+    return [h.start, re.test(h.end) && h.end > h.start ? h.end : '', String(h.name || '').slice(0, 30)];
+  }).sort(function (a, b) { return a[0] < b[0] ? -1 : 1; });
+  rewrite_('holidays', rows);
+  return { ok: true, holidays: holidays_() };
+}
+
+function export_(from, to) {
+  const re = /^\d{4}-\d{2}-\d{2}$/;
+  const inRange = function (r) { const d = dateStr_(r[1]); return (!re.test(from) || d >= from) && (!re.test(to) || d <= to); };
+  const names = {};
+  rows_('students').forEach(function (r) { names[Number(r[0])] = String(r[1]).trim(); });
+  const withName = function (r) { const o = r.slice(1); o.splice(2, 0, names[Number(r[2])] || ''); o[0] = dateStr_(o[0]); return o; };
+  const head = function (key) { const h = SHEETS[key].head.slice(1); h.splice(2, 0, '이름'); return h; };
+  return {
+    ok: true,
+    records: [head('records')].concat(rows_('records').filter(inRange).map(withName)),
+    days: [head('days')].concat(rows_('days').filter(inRange).map(withName)),
+    wrong: [head('wrong')].concat(rows_('wrong').filter(inRange).map(withName)),
+  };
 }

@@ -95,9 +95,11 @@ export const store = {
   setLastStudent: (no) => set('lastStudent', no),
 };
 
-const DEFAULT_SETTINGS = { counts: DEFAULT_COUNTS, studentCounts: {}, maxAttempts: 3, penOnly: true, aiEnabled: true };
+const DEFAULT_SETTINGS = { counts: DEFAULT_COUNTS, maxAttempts: 3, penOnly: true, aiEnabled: true };
+// 교사가 정한 설정(로그인할 때 서버에서 받음). 탭에서 바꾼 값(펜 전용 모드)이 그보다 우선
+const serverSettings = (no = store.getSession()?.no) => (no != null && store.getProfile(no)?.settings) || {};
 export const settings = {
-  all: () => ({ ...DEFAULT_SETTINGS, ...get('settings', {}) }),
+  all: () => ({ ...DEFAULT_SETTINGS, ...serverSettings(), ...get('settings', {}) }),
   save(patch) { set('settings', { ...get('settings', {}), ...patch }); },
-  countsFor(no) { const s = this.all(); return s.studentCounts[no] || s.counts; },
+  countsFor(no) { return serverSettings(no).counts || DEFAULT_COUNTS; },
 };

@@ -121,3 +121,83 @@ test('5단계: 오답 노트 저장·해결, 유형별 통계', () => {
   assert.equal(prof.wrongNotes[0].resolved, true);
   assert.equal(prof.wrongNotes[0].resolvedDate, '2026-12-16');
 });
+
+test('6단계: 교사 로그인·잠금·토큰', () => {
+  let s = withStudents();
+  assert.equal(s.post({ action: 'teacherLogin', pw: 'x' }).error, 'no_teacher_pw');
+  s = withStudents({ props: { TEACHER_PASSWORD: 'teach!' } });
+  assert.equal(s.post({ action: 'dashboard' }).error, 'unauthorized');
+  const st = s.post({ action: 'login', no: 3, pw: '0427' }).token;
+  assert.equal(s.post({ action: 'dashboard', teacher: st }).error, 'unauthorized', '학생 토큰으로는 안 됨');
+  const t = s.post({ action: 'teacherLogin', pw: 'teach!' }).token;
+  assert.equal(s.post({ action: 'dashboard', teacher: t }).ok, true);
+  for (let i = 0; i < 5; i++) s.post({ action: 'teacherLogin', pw: 'no' });
+  assert.equal(s.post({ action: 'teacherLogin', pw: 'teach!' }).error, 'locked');
+});
+
+test('6단계: 반 현황 (오늘, 연속, 실수 유형)', () => {
+  const s = withStudents({ props: { TEACHER_PASSWORD: 'p' } });
+  const t = s.post({ action: 'teacherLogin', pw: 'p' }).token;
+  const st = s.post({ action: 'login', no: 3, pw: '0427' }).token;
+  s.post({ action: 'save', session: st, items: [
+    { id: 'a', kind: 'day', date: '2026-12-15', score: 17, total: 20, ms: 1000 },
+    { id: 'b', kind: 'day', date: '2026-12-16', score: 19, total: 20, fixed: 1, ms: 612000 },
+    { id: 'c', kind: 'problem', date: '2026-12-16', idx: 0, a: 1, b: 2, type: '3x1', answers: ['1'], status: 'failed', mistakes: ['carry', 'carry', 'times'] },
+    { id: 'd', kind: 'wrong', date: '2026-12-16', idx: 0, a: 1, b: 2, type: '3x1', mistakes: ['carry'] },
+  ] });
+  const st5 = s.post({ action: 'login', no: 5, pw: '1234' }).token;
+  s.post({ action: 'save', session: st5, items: [{ id: 'e', kind: 'problem', date: '2026-12-16', idx: 0, a: 1, b: 2, type: '3x1', answers: ['2'], status: 'correct', mistakes: [] }] });
+  const d = s.post({ action: 'dashboard', teacher: t });
+  const [k3, k5, k9] = d.students;
+  assert.deepEqual(k3.today, { done: true, score: 19, total: 20, ms: 612000 });
+  assert.equal(k3.streak, 2);
+  assert.equal(k3.topMistake, 'carry');
+  assert.equal(k3.openNotes, 1);
+  assert.deepEqual(k5.today, { done: false, solved: 1 });
+  assert.equal(k9.active, false);
+  assert.deepEqual(d.classMistakes, { carry: 2, times: 1 });
+  const det = s.post({ action: 'studentDetail', teacher: t, no: 3 });
+  assert.equal(det.student.name, '김하나');
+  assert.equal(det.problems[0].status, 'failed');
+});
+
+test('6단계: 학생 관리, 설정, 학사 달력, 학생에게 설정 전달', () => {
+  const s = withStudents({ props: { TEACHER_PASSWORD: 'p' } });
+  const t = s.post({ action: 'teacherLogin', pw: 'p' }).token;
+  assert.equal(s.post({ action: 'saveStudents', teacher: t, students: [{ no: 3, name: 'a', pw: '12' }] }).error, 'bad_pw');
+  assert.equal(s.post({ action: 'saveStudents', teacher: t, students: [{ no: 3, pw: '1111' }, { no: 3, pw: '2222' }] }).error, 'bad_no');
+  assert.equal(s.post({ action: 'saveStudents', teacher: t, students: [
+    { no: 7, name: '새학생', pw: '0007', active: true, counts: { '3x1': 5, '2x2': 5, '3x2': 10, '3x3': 0 } },
+    { no: 3, name: '김하나', pw: '0427', active: true },
+  ] }).ok, true);
+  const admin = s.post({ action: 'getAdmin', teacher: t });
+  assert.deepEqual(admin.students.map((x) => x.no), [3, 7]);
+  assert.equal(admin.students[1].counts['3x2'], 10);
+  assert.equal(s.ss.sheets['학생'].data.length, 4, '남은 줄은 비워짐');
+  assert.equal(s.ss.sheets['학생'].data[3][0], '');
+  s.post({ action: 'saveSettings', teacher: t, settings: { counts: { '3x1': 2, '2x2': 2, '3x2': 8, '3x3': 8 }, maxAttempts: 2, penOnly: false, aiEnabled: true } });
+  s.post({ action: 'saveHolidays', teacher: t, holidays: [{ start: '2027-01-01', end: '', name: '신정' }, { start: 'bad' }] });
+  const p3 = s.post({ action: 'login', no: 3, pw: '0427' }).profile;
+  assert.deepEqual(p3.settings, { counts: { '3x1': 2, '2x2': 2, '3x2': 8, '3x3': 8 }, maxAttempts: 2, penOnly: false, aiEnabled: true });
+  assert.ok(p3.holidays.includes('2027-01-01'));
+  const p7 = s.post({ action: 'login', no: 7, pw: '0007' }).profile;
+  assert.equal(p7.settings.counts['3x2'], 10, '학생별 문제 수가 우선');
+});
+
+test('6단계: 손글씨 가져오기 권한, 내려받기', () => {
+  const s = withStudents({ props: { TEACHER_PASSWORD: 'p' } });
+  const t = s.post({ action: 'teacherLogin', pw: 'p' }).token;
+  const st3 = s.post({ action: 'login', no: 3, pw: '0427' }).token;
+  const st5 = s.post({ action: 'login', no: 5, pw: '1234' }).token;
+  s.post({ action: 'save', session: st3, items: [
+    { id: 'x', kind: 'strokes', date: '2026-12-16', idx: 2, a: 1, b: 2, data: 'v1:1,1' },
+    { id: 'y', kind: 'problem', date: '2026-12-16', idx: 2, a: 1, b: 2, type: '3x1', answers: ['2'], status: 'correct', mistakes: [] },
+  ] });
+  assert.equal(s.post({ action: 'strokes', session: st3, date: '2026-12-16', idx: 2 }).data, 'v1:1,1');
+  assert.equal(s.post({ action: 'strokes', session: st5, no: 3, date: '2026-12-16', idx: 2 }).error, 'not_found', '다른 학생 것은 못 봄');
+  assert.equal(s.post({ action: 'strokes', teacher: t, no: 3, date: '2026-12-16', idx: 2 }).data, 'v1:1,1');
+  const ex = s.post({ action: 'export', teacher: t, from: '2026-12-16', to: '2026-12-16' });
+  assert.deepEqual(ex.records[0].slice(0, 4), ['날짜', '번호', '이름', '순서']);
+  assert.deepEqual(ex.records[1].slice(0, 5), ['2026-12-16', 3, '김하나', 3, '1 × 2']);
+  assert.equal(s.post({ action: 'export', teacher: t, from: '2026-12-17' }).records.length, 1);
+});

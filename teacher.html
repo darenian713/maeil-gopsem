@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>선생님 화면 · 매일 곱셈 20</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/teacher.css">
+</head>
+<body class="teacher">
+  <header class="topbar">
+    <div class="brand">매일 곱셈 20 · 선생님</div>
+    <nav class="t-tabs" id="t-tabs" hidden>
+      <button data-tab="today" class="active">반 현황</button>
+      <button data-tab="students">학생 관리</button>
+      <button data-tab="settings">문제 설정</button>
+      <button data-tab="calendar">학사 달력</button>
+      <button data-tab="export">내려받기</button>
+    </nav>
+    <button class="btn ghost small" id="t-logout" hidden>로그아웃</button>
+  </header>
+
+  <!-- 로그인 -->
+  <main id="t-login" class="screen t-center">
+    <div class="card login-card">
+      <h1>선생님 화면</h1>
+      <label class="field">
+        <span>교사 비밀번호</span>
+        <input id="t-pw" type="password" autocomplete="current-password">
+      </label>
+      <button class="btn primary big" id="t-login-btn">들어가기</button>
+      <p class="login-msg" id="t-login-msg"></p>
+      <p class="muted small"><a href="index.html">학생 화면으로</a></p>
+    </div>
+  </main>
+
+  <!-- 반 현황 -->
+  <main id="tab-today" class="screen t-page" hidden>
+    <div class="t-head">
+      <h1 id="today-title">오늘 현황</h1>
+      <button class="btn ghost small" id="today-refresh">새로 고침</button>
+    </div>
+    <div class="t-summary" id="today-summary"></div>
+    <div class="t-grid2">
+      <section class="card">
+        <h2>학생</h2>
+        <div class="s-cards" id="s-cards"></div>
+      </section>
+      <section class="card">
+        <h2>반 전체 실수 유형 <small class="muted">최근 2주</small></h2>
+        <div id="class-mistakes"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- 학생 한 명 -->
+  <main id="tab-detail" class="screen t-page" hidden>
+    <div class="t-head">
+      <h1 id="d-title"></h1>
+      <button class="btn ghost small" id="d-back">← 반 현황</button>
+    </div>
+    <div class="t-grid2">
+      <section class="card">
+        <div class="rec-title"><h2>점수 변화 <small class="muted">최근 30일</small></h2><button class="btn ghost small" data-dtable="score">표로 보기</button></div>
+        <div class="chart" id="d-score"></div>
+      </section>
+      <section class="card">
+        <div class="rec-title"><h2>걸린 시간 <small class="muted">최근 30일</small></h2><button class="btn ghost small" data-dtable="time">표로 보기</button></div>
+        <div class="chart" id="d-time"></div>
+      </section>
+      <section class="card">
+        <h2>유형별 정답률 <small class="muted">처음에 맞힌 비율</small></h2>
+        <div id="d-types"></div>
+        <h2>실수 유형</h2>
+        <div id="d-mistakes"></div>
+      </section>
+      <section class="card">
+        <h2>오답 노트</h2>
+        <div id="d-notes"></div>
+      </section>
+    </div>
+    <section class="card">
+      <div class="rec-title">
+        <h2>날짜별 문제</h2>
+        <select id="d-date" class="tool"></select>
+      </div>
+      <div id="d-problems"></div>
+    </section>
+  </main>
+
+  <!-- 학생 관리 -->
+  <main id="tab-students" class="screen t-page" hidden>
+    <div class="t-head"><h1>학생 관리</h1></div>
+    <section class="card">
+      <p class="muted">로그인 화면에는 번호만 보여요. 비밀번호를 바꾸거나 <b>초기화</b>하면 그 학생은 탭에서 다시 로그인해야 해요.</p>
+      <table class="t-table" id="stu-table">
+        <thead><tr><th>번호</th><th>이름</th><th>비밀번호</th><th>사용</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="t-actions">
+        <button class="btn" id="stu-add">+ 학생 추가</button>
+        <button class="btn primary" id="stu-save">저장</button>
+        <span class="t-msg" id="stu-msg"></span>
+      </div>
+    </section>
+  </main>
+
+  <!-- 문제 설정 -->
+  <main id="tab-settings" class="screen t-page" hidden>
+    <div class="t-head"><h1>문제 설정</h1></div>
+    <section class="card">
+      <h2>하루 문제 수 (기본)</h2>
+      <div class="counts" id="set-counts"></div>
+      <h2>그 밖의 설정</h2>
+      <label class="t-row">문제당 시도 횟수
+        <select id="set-attempts" class="tool"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+        <span class="muted small">이만큼 틀리면 정답 풀이를 보여 주고 오답 노트에 넣어요</span>
+      </label>
+      <label class="t-row"><input type="checkbox" id="set-pen"> 펜 전용 모드 (손바닥 터치 무시) <span class="muted small">학생이 탭에서 바꾼 값이 우선이에요</span></label>
+      <label class="t-row"><input type="checkbox" id="set-ai"> AI 손글씨 인식 <span class="muted small">끄면 학생이 칸별 숫자를 직접 넣어요</span></label>
+      <h2>학생별 문제 수 <small class="muted">비워 두면 기본을 따라요</small></h2>
+      <table class="t-table" id="set-stu"></table>
+      <div class="t-actions">
+        <button class="btn primary" id="set-save">저장</button>
+        <span class="t-msg" id="set-msg"></span>
+      </div>
+      <p class="muted small">바꾼 문제 수는 다음 날 문제부터 적용돼요. 학생은 다시 로그인하거나 첫 화면을 열 때 새 설정을 받아요.</p>
+    </section>
+  </main>
+
+  <!-- 학사 달력 -->
+  <main id="tab-calendar" class="screen t-page" hidden>
+    <div class="t-head"><h1>학사 달력 <small class="muted">쉬는 날</small></h1></div>
+    <div class="t-grid2">
+      <section class="card">
+        <div class="cal-head">
+          <button class="btn ghost small" id="hc-prev" aria-label="지난달">◀</button>
+          <b id="hc-title"></b>
+          <button class="btn ghost small" id="hc-next" aria-label="다음 달">▶</button>
+        </div>
+        <div class="cal" id="hc-cal"></div>
+        <p class="muted small">주말은 자동으로 쉬는 날이에요. 날짜를 누르면 하루짜리 쉬는 날을 넣거나 뺄 수 있어요.</p>
+      </section>
+      <section class="card">
+        <h2>쉬는 날 목록</h2>
+        <table class="t-table" id="hol-table">
+          <thead><tr><th>시작</th><th>끝 (하루면 비움)</th><th>이름</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="t-actions">
+          <button class="btn" id="hol-add">+ 기간 추가</button>
+          <button class="btn primary" id="hol-save">저장</button>
+          <span class="t-msg" id="hol-msg"></span>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- 내려받기 -->
+  <main id="tab-export" class="screen t-page" hidden>
+    <div class="t-head"><h1>기록 내려받기 (CSV, 엑셀에서 열림)</h1></div>
+    <section class="card">
+      <div class="t-row">
+        <label>시작 <input type="date" id="ex-from" class="tool"></label>
+        <label>끝 <input type="date" id="ex-to" class="tool"></label>
+        <span class="muted small">비워 두면 전체</span>
+      </div>
+      <div class="t-actions">
+        <button class="btn" data-export="days">하루 기록 (점수·시간)</button>
+        <button class="btn" data-export="records">문제 기록 (문제마다)</button>
+        <button class="btn" data-export="wrong">오답 노트</button>
+        <span class="t-msg" id="ex-msg"></span>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal" id="modal" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <b id="modal-title"></b>
+        <button class="btn ghost small" id="modal-close">닫기</button>
+      </div>
+      <div class="modal-board" id="modal-board"></div>
+      <div class="modal-foot">
+        <span id="modal-info" class="muted"></span>
+        <button class="btn small" id="modal-sol">정답 풀이 보기</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/teacher.js"></script>
+</body>
+</html>

@@ -42,3 +42,9 @@ test('달력 칸', () => {
   assert.equal(g[2], '2026-12-01');
   assert.equal(g.length % 7, 0);
 });
+
+test('CSV: BOM, 쉼표·따옴표·줄바꿈 처리', async () => {
+  const { toCsv } = await import('../js/csv.js');
+  assert.equal(toCsv([['날짜', '입력한 답'], ['2026-12-16', '2072, 2082'], ['x', 'a"b\nc']]),
+    '﻿날짜,입력한 답\r\n2026-12-16,"2072, 2082"\r\nx,"a""b\nc"');
+});

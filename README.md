@@ -26,7 +26,7 @@ npm test
 - [x] 3단계 – 손글씨 인식 (Apps Script + Gemini) → 설정 방법: [docs/3단계-설정.md](docs/3단계-설정.md)
 - [x] 4단계 – 기록과 로그인 → 설정 방법: [docs/4단계-설정.md](docs/4단계-설정.md)
 - [x] 5단계 – 학습 기능 → 안내: [docs/5단계-안내.md](docs/5단계-안내.md)
-- [ ] 6단계 – 교사 대시보드와 설정
+- [x] 6단계 – 교사 대시보드와 설정 → 설정 방법: [docs/6단계-설정.md](docs/6단계-설정.md)
 - [ ] 7단계 – 시범 사용
 
 ## 파일
@@ -46,6 +46,9 @@ npm test
 | `js/calendar.js` | 학교 가는 날, 연속 학습 일수, 달력 |
 | `js/learning.js` | 오답 노트 합치기, 복습 문제 고르기, 배지, 기록 통계 |
 | `img/` | 달력 도장·배지 그림 (부캉이로 바꿀 자리) |
+| `js/chart.js` | 막대 그래프 (학생·교사 화면 공통) |
+| `js/csv.js` | 엑셀용 CSV 만들기 |
+| `teacher.html`, `js/teacher.js`, `css/teacher.css` | 교사 화면 |
 | `js/app.js` | 화면 흐름 |
 | `ocr-test.html`, `js/ocr-test.js` | 학생 글씨로 인식 정확도 시험 |
-| `apps-script/Code.gs` | 서버: 로그인, 구글 시트 기록·오답 노트·통계, 쉬는 날, Gemini 호출, 하루 한도 |
+| `apps-script/Code.gs` | 서버: 학생·교사 로그인, 구글 시트 기록·오답 노트·통계, 반 현황, 설정, 학사 달력, 내려받기, Gemini 호출, 하루 한도 |
