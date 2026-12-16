@@ -401,7 +401,8 @@ export class Board {
           const rc = this.cellRect(r, c);
           const el = document.createElement('div');
           const selected = ent.sel && ent.sel.r === r && ent.sel.c === c;
-          el.className = 'type-cell' + (selected ? ' selected' : '') + (ent.onSelect ? '' : ' static');
+          el.className = 'type-cell' + (selected ? ' selected' : '') + (selected && ent.sel.dir === 'right' ? ' to-right' : '')
+            + (ent.onSelect ? '' : ' static');
           el.textContent = ent.vals[r]?.[c] || '';
           el.style.left = (rc.x + 0.5 - BOX / 2) * u + 'px';
           el.style.top = (rc.y + ROW_H / 2 - BOX / 2) * u + 'px';

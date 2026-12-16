@@ -576,9 +576,11 @@ function buildKeypad() {
 // 줄의 첫 칸: 부분곱 줄은 밀어 쓰는 자리 다음부터
 const rowStart = (r) => S.board.model.rows[r].shift || 0;
 
+// 줄의 시작 칸(일의 자리 쪽)을 누르면 왼쪽으로, 다른 칸을 누르면 오른쪽으로 써 나간다
+// (손글씨를 왼쪽부터 쓴 뒤 키패드로 옮길 때 편하도록)
 function selectCell(r, c) {
   if (S.phase !== 'solve') return;
-  S.sel = { r, c };
+  S.sel = { r, c, dir: c === rowStart(r) ? 'left' : 'right' };
   refreshCells();
 }
 
@@ -594,15 +596,20 @@ function refreshCells() {
 }
 
 function typeCell(k) {
-  const { r, c } = S.sel;
+  const { r, c, dir } = S.sel;
   const W = S.board.model.W;
+  const right = dir === 'right';
   S.board.setMarks(S.board.ov.marks.filter((m) => !(m.r === r && m.c === c)));
   if (k === 'del') {
+    // 지우기: 빈 칸이면 방금 쓴 칸(진행 방향의 반대쪽)으로 돌아가서 지운다
+    const back = right ? c + 1 : c - 1;
     if (S.vals[r][c] !== '') S.vals[r][c] = '';
-    else if (c > 0) { S.sel = { r, c: c - 1 }; S.vals[r][c - 1] = ''; }
+    else if (back >= 0 && back < W) { S.sel = { r, c: back, dir }; S.vals[r][back] = ''; }
   } else {
     S.vals[r][c] = k;
-    if (c < W - 1) S.sel = { r, c: c + 1 }; // 세로셈처럼 오른쪽에서 왼쪽으로. 줄 바꿈은 '다음 줄로'나 칸 누르기로
+    // 줄 바꿈은 '다음 줄로'나 칸 누르기로
+    if (right) { if (c > rowStart(r)) S.sel = { r, c: c - 1, dir }; }
+    else if (c < W - 1) S.sel = { r, c: c + 1, dir };
   }
   S.day.cells[S.day.idx] = S.vals.map((row) => [...row]);
   saveSoon();

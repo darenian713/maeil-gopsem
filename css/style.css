@@ -91,6 +91,12 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 }
 .type-cell.selected { border: 3px solid #3d6fd8; background: rgba(226,236,255,.92); box-shadow: 0 0 0 3px rgba(61,111,216,.18); }
 .type-cell.static { border-style: dashed; }
+/* 고른 칸 아래에 쓰는 방향 표시 */
+.type-cell.selected::after {
+  content: '←'; position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
+  font-size: .55em; color: #3d6fd8; font-weight: 800; line-height: 1.2;
+}
+.type-cell.selected.to-right::after { content: '→'; }
 
 .feedback {
   min-height: 3.2em; padding: 10px 14px; border-radius: 12px; background: #fff; font-size: 1.08rem; line-height: 1.45;
