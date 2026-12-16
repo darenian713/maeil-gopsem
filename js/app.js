@@ -504,7 +504,7 @@ function showProblem() {
   const n = res().attempts.length;
   setPhase('solve');
   if (n) feedback(`다시 풀어 봐요 (${n}/${settings.all().maxAttempts}번 틀렸어요)`);
-  else if (S.mode === 'cells') feedback('칸을 누르고 <b>키패드로 숫자</b>를 채워요. 받아올림은 위 빈 공간에 펜으로 써요. 다 채우면 <b>확인</b>!');
+  else if (S.mode === 'cells') feedback('칸에 펜으로 풀고, 칸 가운데 <b>네모를 톡</b> 눌러 키패드로 숫자를 넣어요. 다 넣으면 <b>확인</b>!');
   else feedback('칸에 펜으로 풀고, 답을 키패드로 넣어요.');
 }
 
@@ -673,7 +673,7 @@ function submitCells() {
   const m = MISTAKES[result.type];
   let html = `빨간 칸이 틀렸어요 (${n}/${maxA}). <b>${m.msg}</b>`;
   if (n >= 2) html += `<div class="hint">💡 힌트: ${result.hint}</div>`;
-  html += '<div class="muted small">빨간 칸을 누르고 고쳐서 다시 확인해요.</div>';
+  html += '<div class="muted small">빨간 칸의 네모를 눌러 고치고 다시 확인해요.</div>';
   feedback(html, 'bad');
 }
 

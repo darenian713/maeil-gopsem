@@ -85,12 +85,12 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 }
 @keyframes pop { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
 .type-cell {
-  position: absolute; pointer-events: auto; border: 0; border-radius: 4px; background: transparent; padding: 0;
-  display: grid; place-items: center; color: #14213d; font-weight: 600; font-family: inherit; line-height: 1;
-  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  position: absolute; pointer-events: none; border: 2px solid #b4c0d3; border-radius: 6px;
+  background: rgba(255,255,255,.82); display: grid; place-items: center;
+  color: #3d4fb0; font-weight: 800; line-height: 1;
 }
-.type-cell.selected { box-shadow: inset 0 0 0 4px #3d6fd8; background: rgba(61,111,216,.10); }
-.type-cell.static { pointer-events: none; }
+.type-cell.selected { border: 3px solid #3d6fd8; background: rgba(226,236,255,.92); box-shadow: 0 0 0 3px rgba(61,111,216,.18); }
+.type-cell.static { border-style: dashed; }
 
 .feedback {
   min-height: 3.2em; padding: 10px 14px; border-radius: 12px; background: #fff; font-size: 1.08rem; line-height: 1.45;

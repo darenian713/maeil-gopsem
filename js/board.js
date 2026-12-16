@@ -5,6 +5,11 @@ import { buildModel, expectedAt } from './grid.js';
 const ROW_H = 1;
 const PEN_WIDTH = 0.07;
 const ERASER_R = 0.28;
+// 칸 가운데 작은 네모: 짧게 톡 누르면 그 칸을 고르고 키패드로 숫자를 넣는다. 나머지는 손글씨 공간
+const BOX = 0.4;
+const TAP_HIT = 0.26; // 가운데에서 이 거리 안을 누르면 네모를 누른 것으로 본다
+const TAP_MOVE = 0.08; // 이보다 많이 움직이면 글씨
+const TAP_MS = 400;
 
 // 받아올림은 칸 없이 빈 공간에 자유롭게 쓴다 (채점하지 않음).
 // 곱셈 받아올림: 곱해지는 수 위 넓은 공간 (곱하는 수 자리 수가 많을수록 넓게).
@@ -177,7 +182,12 @@ export class Board {
     };
     cv.addEventListener('pointerdown', (e) => {
       if (this.locked) return;
-      if (this.penOnly && e.pointerType === 'touch') return; // 손바닥 터치 무시
+      if (this.penOnly && e.pointerType === 'touch') {
+        // 손바닥 터치는 글씨로 쓰지 않지만, 손가락으로 가운데 네모를 톡 누르는 것은 받는다
+        const p = toUnits(e);
+        if (this.boxAt(p)) this.touchTap = { id: e.pointerId, p, t: Date.now() };
+        return;
+      }
       if (this.active != null) return;
       e.preventDefault();
       cv.setPointerCapture(e.pointerId);
@@ -186,6 +196,7 @@ export class Board {
       this.curTool = tool;
       this.before = clone(this.strokes);
       const p = toUnits(e);
+      this.down = { p, t: Date.now() };
       if (tool === 'pen') {
         this.cur = { pts: [p] };
         this.strokes.push(this.cur);
@@ -209,9 +220,28 @@ export class Board {
       }
       this.requestInk();
     });
+    const isTap = (start, pts) => Date.now() - start.t < TAP_MS
+      && pts.every(([x, y]) => Math.hypot(x - start.p[0], y - start.p[1]) < TAP_MOVE);
     const end = (e) => {
+      if (this.touchTap && e.pointerId === this.touchTap.id) {
+        const tt = this.touchTap;
+        this.touchTap = null;
+        const box = this.boxAt(tt.p);
+        if (box && e.type === 'pointerup' && isTap(tt, [toUnits(e)])) this.ov.entry.onSelect(box.r, box.c);
+        return;
+      }
       if (e.pointerId !== this.active) return;
       this.active = null;
+      // 가운데 네모를 짧게 톡 누른 것이면 점을 찍지 않고 칸을 고른다
+      const box = this.curTool === 'pen' && this.cur && this.boxAt(this.down.p);
+      if (box && e.type === 'pointerup' && isTap(this.down, this.cur.pts)) {
+        this.strokes = this.before;
+        this.before = null;
+        this.cur = null;
+        this.requestInk();
+        this.ov.entry.onSelect(box.r, box.c);
+        return;
+      }
       this.cur = null;
       if (JSON.stringify(this.before) !== JSON.stringify(this.strokes)) {
         this.undoStack.push(this.before);
@@ -224,6 +254,21 @@ export class Board {
     cv.addEventListener('pointerup', end);
     cv.addEventListener('pointercancel', end);
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  /** 점 p가 어떤 칸의 가운데 네모 위인지 (키패드 입력 중일 때만) */
+  boxAt([x, y]) {
+    const ent = this.ov.entry;
+    if (!ent || !ent.onSelect) return null;
+    const L = this.layout;
+    for (const row of L.rows) {
+      if (Math.abs(y - (row.y + ROW_H / 2)) > TAP_HIT) continue;
+      for (let c = 0; c < L.W; c++) {
+        const cx = L.left + (L.W - 1 - c) + 0.5;
+        if (Math.abs(x - cx) <= TAP_HIT) return { r: row.r, c };
+      }
+    }
+    return null;
   }
 
   eraseAt([x, y]) {
@@ -341,17 +386,16 @@ export class Board {
     if (ent) {
       this.model.rows.forEach((_, r) => {
         for (let c = 0; c < this.model.W; c++) {
-          const el = document.createElement(ent.onSelect ? 'button' : 'div');
+          const rc = this.cellRect(r, c);
+          const el = document.createElement('div');
           const selected = ent.sel && ent.sel.r === r && ent.sel.c === c;
           el.className = 'type-cell' + (selected ? ' selected' : '') + (ent.onSelect ? '' : ' static');
-          if (ent.onSelect) {
-            el.type = 'button';
-            el.setAttribute('aria-label', `${r + 1}번째 줄 오른쪽에서 ${c + 1}번째 칸`);
-            el.addEventListener('pointerdown', (e) => { e.preventDefault(); ent.onSelect(r, c); });
-          }
           el.textContent = ent.vals[r]?.[c] || '';
-          el.style.fontSize = 0.66 * u + 'px';
-          place(el, r, c);
+          el.style.left = (rc.x + 0.5 - BOX / 2) * u + 'px';
+          el.style.top = (rc.y + ROW_H / 2 - BOX / 2) * u + 'px';
+          el.style.width = el.style.height = BOX * u + 'px';
+          el.style.fontSize = BOX * 0.78 * u + 'px';
+          ov.append(el);
         }
       });
     }
