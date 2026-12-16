@@ -2,25 +2,18 @@
 // 좌표는 모두 "칸 단위"(칸 한 개 = 1)로 저장해서 화면 크기가 바뀌어도 필기가 그대로 맞는다.
 import { buildModel, expectedAt } from './grid.js';
 
-const CARRY_H = 0.45;
 const ROW_H = 1;
 const PEN_WIDTH = 0.07;
 const ERASER_R = 0.28;
 
-// 받아올림 칸(점선)은 교과서처럼 곱해지는 수 위에 둔다.
-// 곱하는 수의 자리마다 한 줄씩: 일의 자리를 곱할 때 받아올림이 곱해지는 수 바로 위, 십의 자리는 그 위.
-// 부분곱을 더할 때의 받아올림 칸은 합 가로줄 바로 위에 둔다. 일의 자리 위에는 받아올림이 없으므로 칸을 두지 않는다.
+// 받아올림은 칸 없이 빈 공간에 자유롭게 쓴다 (채점하지 않음).
+// 곱셈 받아올림: 곱해지는 수 위 넓은 공간 (곱하는 수 자리 수가 많을수록 넓게).
+// 부분곱 덧셈 받아올림: 합 가로줄 바로 위 공간.
 export function makeLayout(model) {
   const left = 1; // × 기호 칸
-  const aLen = String(model.a).length;
   const nMul = String(model.b).length;
-  const carries = [];
-  let y = 0.2;
-  for (let i = nMul - 1; i >= 0; i--) {
-    carries.push({ y, cols: range(1, aLen - 1), for: i });
-    y += CARRY_H;
-  }
-  y += 0.05;
+  const carryTop = nMul === 1 ? 1.0 : nMul === 2 ? 1.3 : 1.6;
+  let y = 0.1 + carryTop;
   const printed = [];
   printed.push({ text: String(model.a), y }); y += 1;
   printed.push({ text: String(model.b), y, times: true }); y += 1;
@@ -29,20 +22,13 @@ export function makeLayout(model) {
   const rows = [];
   model.rows.forEach((row, r) => {
     if (row.kind === 'sum') {
-      carries.push({ y: y - 0.04, cols: range(1, model.W - 1), for: 'sum' });
-      y += CARRY_H - 0.04;
+      y += 0.5; // 덧셈 받아올림 공간
       lines.push(y + 0.04); y += 0.2;
     }
     rows.push({ r, y });
     y += ROW_H + 0.1;
   });
-  return { W: model.W, left, width: left + model.W + 0.35, height: y + 0.1, printed, lines, rows, carries };
-}
-
-function range(from, to) {
-  const out = [];
-  for (let c = from; c <= to; c++) out.push(c);
-  return out;
+  return { W: model.W, left, width: left + model.W + 0.35, height: y + 0.1, printed, lines, rows };
 }
 
 export class Board {
@@ -133,17 +119,6 @@ export class Board {
       ctx.lineTo((L.left + L.W + 0.1) * u, ly * u);
       ctx.stroke();
     }
-    // 받아올림 보조 칸 (채점하지 않음)
-    ctx.setLineDash([u * 0.06, u * 0.06]);
-    ctx.strokeStyle = forAI ? '#eceff3' : '#c4ccd8';
-    ctx.lineWidth = 1;
-    for (const cr of L.carries) {
-      for (const c of cr.cols) {
-        const x = L.left + (L.W - 1 - c);
-        ctx.strokeRect((x + 0.2) * u, (cr.y + 0.04) * u, 0.6 * u, (CARRY_H - 0.08) * u);
-      }
-    }
-    ctx.setLineDash([]);
     // 답 칸
     for (const row of L.rows) {
       for (let c = 0; c < L.W; c++) {

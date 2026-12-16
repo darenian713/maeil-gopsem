@@ -1,9 +1,9 @@
 // 화면 흐름: 로그인 → 첫 화면(연속 기록·달력) → 풀이(펜 + 키패드) → 결과
 import { generateDay, TYPE_INFO } from './problems.js';
-import { classify, emptyValues, MISTAKES } from './grid.js';
+import { classify, MISTAKES } from './grid.js';
 import { Board } from './board.js';
 import { store, settings, todayStr } from './storage.js';
-import { recognizeBoard, isRecognizerOn, diffReadings, RECOGNIZE_MESSAGES } from './recognizer.js';
+import { recognizeBoard, isRecognizerOn, RECOGNIZE_MESSAGES } from './recognizer.js';
 import { api, isServerOn } from './api.js';
 import { outbox } from './sync.js';
 import { encodeForSheet, decodeStrokes } from './strokes.js';
@@ -17,8 +17,7 @@ import {
 const $ = (s) => document.querySelector(s);
 const S = {
   no: null, session: null, day: null, board: null, pinNo: null, pin: '', calMonth: null,
-  phase: 'idle', // solve | reading | cells | solution | done
-  source: 'manual', aiVals: null,
+  phase: 'idle', // solve | reading | solution | done
   answer: '', sel: null, vals: null, lastTick: 0, saveTimer: null,
 };
 
@@ -519,16 +518,8 @@ function setPhase(phase) {
 function renderAnswer() {
   const box = $('#answer-box');
   const label = $('#answer-label');
-  if (S.phase === 'cells') {
-    label.textContent = '고른 칸';
-    const v = S.sel ? S.vals[S.sel.r][S.sel.c] : '';
-    box.textContent = v || ' ';
-    box.classList.add('cellmode');
-  } else {
-    label.textContent = '답';
-    box.textContent = S.answer || ' ';
-    box.classList.remove('cellmode');
-  }
+  label.textContent = '답';
+  box.textContent = S.answer || ' ';
   const ok = $('#key-ok');
   const off = S.phase === 'solution' || S.phase === 'reading';
   if (ok) ok.disabled = off || (S.phase === 'solve' && !S.answer);
@@ -548,10 +539,7 @@ function renderSideActions() {
     box.append(b);
   };
   if (S.phase === 'reading') {
-    add('기다리지 않고 직접 넣기', 'ghost', () => { S.readToken = null; enterManual('직접 넣기로 바꿨어요.'); });
-  } else if (S.phase === 'cells') {
-    add('칸 확인하기', 'primary', checkCells);
-    add('건너뛰고 다시 풀기', 'ghost', skipCells);
+    add('기다리지 않고 다시 풀기', 'ghost', () => noCellCheck());
   } else if (S.phase === 'solution') {
     add(S.day.idx + 1 >= S.day.problems.length ? '결과 보기 →' : '다음 문제 →', 'primary', nextProblem);
   }
@@ -576,13 +564,6 @@ function press(k) {
     if (k === 'del') S.answer = S.answer.slice(0, -1);
     else if (k === 'ok') { if (S.answer) submitAnswer(); return; }
     else if (S.answer.length < 7) S.answer = (S.answer + k).replace(/^0+(?=\d)/, '');
-    renderAnswer();
-  } else if (S.phase === 'cells') {
-    if (k === 'ok') { checkCells(); return; }
-    if (!S.sel) return;
-    if (k === 'del') S.vals[S.sel.r][S.sel.c] = '';
-    else { S.vals[S.sel.r][S.sel.c] = k; advanceSel(); }
-    S.board.updateEntry(S.sel);
     renderAnswer();
   }
 }
@@ -636,7 +617,7 @@ function aiAvailable() {
 
 async function enterCells(n, maxA) {
   S.lastWrong = { n, maxA };
-  if (!aiAvailable()) { enterManual(); return; }
+  if (!aiAvailable()) { noCellCheck(); return; }
   const i = S.day.idx;
   const token = (S.readToken = {});
   setPhase('reading');
@@ -646,78 +627,42 @@ async function enterCells(n, maxA) {
     const vals = await recognizeBoard(S.board);
     if (S.readToken !== token || S.day?.idx !== i) return; // 기다리는 동안 다른 데로 갔음
     store.recordOcr({ date: todayStr(), ok: true });
-    S.source = 'ai';
-    S.aiVals = vals.map((row) => [...row]);
-    const unknown = firstUnknown(vals);
-    openEntry(vals, unknown);
-    feedback(`AI가 읽은 숫자를 칸 위에 <b>보라색</b>으로 적었어요. 잘못 읽은 칸이 있으면 <b>눌러서 고쳐</b> 주세요.`
-      + (unknown ? ' <b>?</b> 칸은 읽지 못한 칸이에요.' : ' 다 맞으면 <b>칸 확인하기</b>를 눌러요.'), 'warn');
+    markCells(vals);
   } catch (err) {
     if (S.readToken !== token || S.day?.idx !== i) return;
     store.recordOcr({ date: todayStr(), ok: false });
     if (err.code === 'limit') store.blockOcr(todayStr());
-    enterManual(RECOGNIZE_MESSAGES[err.code] || RECOGNIZE_MESSAGES.default);
+    console.warn('AI 인식 실패', err.code, err.detail || '');
+    const why = RECOGNIZE_MESSAGES[err.code] || `${RECOGNIZE_MESSAGES.default} <span class="muted small">(${err.code})</span>`;
+    noCellCheck(why);
   }
 }
 
-function enterManual(reason = '') {
-  const i = S.day.idx;
+// AI 없이(꺼짐·실패) 틀렸을 때: 칸 표시 없이 다시 풀게 한다
+function noCellCheck(reason = '') {
   const { n, maxA } = S.lastWrong;
-  S.source = 'manual';
-  S.aiVals = null;
-  const vals = S.day.cells[i] ? S.day.cells[i].map((row) => [...row]) : emptyValues(S.board.model);
-  openEntry(vals, { r: 0, c: 0 });
-  feedback(`${reason ? reason + ' ' : ''}답이 틀렸어요 (${n}/${maxA}). 칸에 쓴 숫자를 <b>칸을 누르고 키패드로</b> 똑같이 넣어 주세요. 빈 칸은 그대로 두면 돼요.`, 'warn');
+  S.readToken = null;
+  S.board.setLocked(false);
+  setPhase('solve');
+  feedback(`${reason ? reason + ' ' : ''}답이 틀렸어요 (${n}/${maxA}). 풀이를 다시 확인하고 답을 넣어요.`, 'warn');
 }
 
-function openEntry(vals, sel) {
-  S.vals = vals;
-  S.sel = sel;
-  S.board.showEntry(S.vals, S.sel, (r, c) => { S.sel = { r, c }; S.board.updateEntry(S.sel); renderAnswer(); });
-  setPhase('cells');
-}
-
-function firstUnknown(vals) {
-  for (let r = 0; r < vals.length; r++) {
-    const c = vals[r].indexOf('?');
-    if (c >= 0) return { r, c };
-  }
-  return null;
-}
-
-function advanceSel() {
-  const W = S.board.model.W, R = S.board.model.rows.length;
-  let { r, c } = S.sel;
-  c++;
-  if (c >= W) { c = 0; r = (r + 1) % R; }
-  S.sel = { r, c };
-}
-
-function checkCells() {
+// AI가 읽은 칸을 정답과 비교해서 틀린 칸만 빨갛게 표시한다
+function markCells(vals) {
   const i = S.day.idx, r = res();
-  const unknown = firstUnknown(S.vals);
-  if (unknown) {
-    S.sel = unknown;
-    S.board.updateEntry(S.sel);
-    renderAnswer();
-    feedback('<b>?</b> 칸에 쓴 숫자를 넣어 주세요. 비어 있는 칸이면 <b>지우기</b>를 눌러요.', 'warn');
+  S.board.setLocked(false);
+  S.day.cells[i] = vals.map((row) => [...row]);
+  const result = classify(S.board.model, vals);
+  S.board.setReadings(vals);
+  setPhase('solve');
+  if (!result.wrong.length && result.unknown.length) {
+    saveNow();
+    feedback('AI가 글씨를 다 읽지 못했어요. 풀이를 다시 확인하고 답을 넣어요.', 'warn');
     return;
   }
-  if (S.source === 'ai' && S.aiVals) {
-    const fixes = diffReadings(S.aiVals, S.vals);
-    const cells = S.vals.length * S.vals[0].length;
-    store.recordOcr({ date: todayStr(), ok: true, cells, fixes, countCall: false });
-    (r.ocr ||= []).push({ fixes: fixes.length, cells });
-    S.aiVals = null;
-  }
-  S.day.cells[i] = S.vals.map((row) => [...row]);
-  const result = classify(S.board.model, S.vals);
   r.mistakes.push(result.type);
   saveNow();
-  S.board.hideEntry();
-  S.board.setReadings(S.vals);
   S.board.setMarks(result.wrong);
-  setPhase('solve');
   const n = r.attempts.length;
   const m = MISTAKES[result.type];
   let html = result.wrong.length
@@ -726,13 +671,6 @@ function checkCells() {
   if (n >= 2 && result.type !== 'transcribe') html += `<div class="hint">💡 힌트: ${result.hint}</div>`;
   html += '<div class="muted small">고쳐 쓰고 답을 다시 넣어요.</div>';
   feedback(html, result.wrong.length ? 'bad' : 'warn');
-}
-
-function skipCells() {
-  S.readToken = null;
-  S.board.hideEntry();
-  setPhase('solve');
-  feedback('풀이를 다시 확인하고 답을 넣어요.', 'warn');
 }
 
 function failProblem() {
@@ -871,7 +809,7 @@ function tick() {
   const dt = Math.min(now - (S.lastTick || now), 5000);
   S.lastTick = now;
   if (!S.day || S.day.finished || $('#screen-solve').hidden || document.hidden) return;
-  if (!['solve', 'reading', 'cells', 'solution'].includes(S.phase)) return;
+  if (!['solve', 'reading', 'solution'].includes(S.phase)) return;
   S.day.elapsedMs += dt;
   res().ms += dt;
   updateTop();
