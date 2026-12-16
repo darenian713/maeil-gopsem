@@ -5,9 +5,10 @@ import { buildModel, expectedAt } from './grid.js';
 const ROW_H = 1;
 const PEN_WIDTH = 0.07;
 const ERASER_R = 0.28;
-// 칸 가운데 작은 네모: 짧게 톡 누르면 그 칸을 고르고 키패드로 숫자를 넣는다. 나머지는 손글씨 공간
-const BOX = 0.4;
-const TAP_HIT = 0.26; // 가운데에서 이 거리 안을 누르면 네모를 누른 것으로 본다
+// 칸 아무 곳이나 짧게 톡 누르면 그 칸을 고르고 키패드로 숫자를 넣는다. 움직이면 손글씨.
+// 키패드로 넣은 숫자는 칸 오른쪽 아래 귀퉁이의 작은 네모에 보여서 손글씨를 가리지 않는다
+const BOX = 0.3;
+const BOX_PAD = 0.06;
 const TAP_MOVE = 0.08; // 이보다 많이 움직이면 글씨
 const TAP_MS = 400;
 
@@ -268,16 +269,16 @@ export class Board {
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
-  /** 점 p가 어떤 칸의 가운데 네모 위인지 (키패드 입력 중일 때만) */
+  /** 점 p가 어떤 칸 위인지 (키패드 입력 중일 때만) */
   boxAt([x, y]) {
     const ent = this.ov.entry;
     if (!ent || !ent.onSelect) return null;
     const L = this.layout;
     for (const row of L.rows) {
-      if (Math.abs(y - (row.y + ROW_H / 2)) > TAP_HIT) continue;
+      if (y < row.y || y > row.y + ROW_H) continue;
       for (let c = 0; c < L.W; c++) {
-        const cx = L.left + (L.W - 1 - c) + 0.5;
-        if (Math.abs(x - cx) <= TAP_HIT) return { r: row.r, c };
+        const x0 = L.left + (L.W - 1 - c);
+        if (x >= x0 && x <= x0 + 1) return { r: row.r, c };
       }
     }
     return null;
@@ -403,11 +404,23 @@ export class Board {
           const selected = ent.sel && ent.sel.r === r && ent.sel.c === c;
           el.className = 'type-cell' + (selected ? ' selected' : '') + (selected && ent.sel.dir === 'right' ? ' to-right' : '')
             + (ent.onSelect ? '' : ' static');
-          el.textContent = ent.vals[r]?.[c] || '';
-          el.style.left = (rc.x + 0.5 - BOX / 2) * u + 'px';
-          el.style.top = (rc.y + ROW_H / 2 - BOX / 2) * u + 'px';
+          const v = ent.vals[r]?.[c] || '';
+          if (!v) el.classList.add('empty');
+          el.textContent = v;
+          el.style.left = (rc.x + 0.96 - BOX_PAD - BOX) * u + 'px';
+          el.style.top = (rc.y + ROW_H - BOX_PAD - BOX) * u + 'px';
           el.style.width = el.style.height = BOX * u + 'px';
-          el.style.fontSize = BOX * 0.78 * u + 'px';
+          el.style.fontSize = BOX * 0.8 * u + 'px';
+          if (selected) {
+            // 고른 칸은 칸 테두리 전체를 파랗게 (가운데는 비워 손글씨가 보이게)
+            const ring = document.createElement('div');
+            ring.className = 'type-ring';
+            ring.style.left = (rc.x + 0.04) * u + 'px';
+            ring.style.top = rc.y * u + 'px';
+            ring.style.width = 0.92 * u + 'px';
+            ring.style.height = ROW_H * u + 'px';
+            ov.append(ring);
+          }
           ov.append(el);
         }
       });
