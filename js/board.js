@@ -290,6 +290,14 @@ export class Board {
     this.solTimer = setInterval(step, 700);
     step();
   }
+  /** 정답 풀이를 한 줄씩. 남은 줄이 있으면 true */
+  stepSolution() {
+    clearInterval(this.solTimer);
+    const total = this.model.rows.length;
+    this.ov.solutionRows = Math.min(total, this.ov.solutionRows + 1);
+    this.renderOverlay();
+    return this.ov.solutionRows < total;
+  }
   hideSolution() { clearInterval(this.solTimer); this.ov.solutionRows = 0; this.renderOverlay(); }
 
   renderOverlay() {

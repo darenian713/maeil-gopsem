@@ -230,3 +230,68 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 .stamp-big.emoji { font-size: 3.5rem; }
 
 @media (max-width: 760px) { .home-wrap { grid-template-columns: 1fr; } }
+
+/* 5단계: 공통 페이지 */
+#screen-notes, #screen-records { overflow: auto; padding: 20px; }
+.page { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.page-head { display: flex; justify-content: space-between; align-items: center; }
+.page-head h1 { margin: 0; }
+.home-links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pill { display: inline-block; min-width: 1.5em; padding: 0 6px; border-radius: 999px; background: var(--bad); color: #fff; font-size: .85rem; }
+.empty { text-align: center; color: var(--muted); padding: 30px 0; font-size: 1.1rem; }
+
+/* 오답 노트 */
+.note-tabs { display: flex; gap: 8px; }
+.note-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.note-card {
+  border: 2px solid var(--line); border-left: 6px solid var(--bad); background: #fff; border-radius: 14px; padding: 12px 14px;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left;
+}
+.note-card.done { border-left-color: var(--ok); }
+.note-date { color: var(--muted); font-size: .85rem; }
+.note-q { font-size: 1.5rem; font-weight: 900; font-variant-numeric: tabular-nums; }
+.note-mist { font-weight: 700; color: #8a1f1f; }
+.note-card.done .note-mist { color: var(--muted); }
+.note-state { font-size: .9rem; color: var(--muted); }
+.note-card.done .note-state { color: var(--ok); font-weight: 700; }
+
+/* 개인 기록 */
+.self-mistake { font-size: 1.3rem; font-weight: 800; background: #fff; border-radius: 14px; padding: 14px 18px; margin: 0; }
+.rec-card { padding: 16px 18px; }
+.rec-card h2 { font-size: 1.1rem; margin: 0 0 8px; }
+.rec-title { display: flex; justify-content: space-between; align-items: center; }
+.chart { position: relative; }
+.chart svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
+.chart .grid { stroke: #e3e8ef; stroke-width: 1; }
+.chart .tick { fill: var(--muted); font-size: 12px; }
+.chart .bar { fill: var(--primary); }
+.chart .missing { stroke: #c4ccd8; stroke-width: 2; stroke-linecap: round; }
+.chart .hit { fill: transparent; }
+.chart .hit.on { fill: rgba(47,93,138,.08); }
+.chart-tip {
+  position: absolute; top: -6px; width: 120px; text-align: center; background: var(--ink); color: #fff;
+  border-radius: 8px; padding: 4px 6px; font-size: .9rem; pointer-events: none;
+}
+.chart-table { border-collapse: collapse; width: 100%; }
+.chart-table td, .chart-table th { border-bottom: 1px solid var(--line); padding: 4px 8px; text-align: left; }
+.rate-row { display: grid; grid-template-columns: 9.5em 1fr 8em; align-items: center; gap: 10px; margin: 8px 0; }
+.rate-name { font-weight: 700; }
+.rate-track { height: 14px; background: var(--bg); border-radius: 7px; overflow: hidden; }
+.rate-bar { display: block; height: 100%; background: var(--primary); border-radius: 0 4px 4px 0; }
+.rate-val { font-weight: 800; font-variant-numeric: tabular-nums; }
+.rate-val small { color: var(--muted); font-weight: 400; }
+
+/* 배지 */
+.badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
+.badge { position: relative; display: flex; flex-direction: column; align-items: center; background: #fffaf0; border-radius: 14px; padding: 10px 6px; text-align: center; }
+.badge img, .badge-emoji { width: 64px; height: 64px; font-size: 3rem; line-height: 64px; }
+.badge-mark { position: absolute; top: 58px; background: var(--primary); color: #fff; border-radius: 999px; padding: 0 8px; font-size: .8rem; }
+.badge-label { font-weight: 800; margin-top: 12px; }
+.badge-note { font-size: .8rem; color: var(--muted); }
+.badge.locked { background: #f3f4f6; }
+.badge.locked img, .badge.locked .badge-emoji { filter: grayscale(1); opacity: .35; }
+.badge.locked .badge-mark { background: #a8b0bc; }
+.new-badges { display: flex; justify-content: center; gap: 10px; margin: 6px 0; }
+.new-badges .badge { width: 130px; animation: pop .4s ease-out; }
+.new-badges .badge-note { color: var(--warn); font-weight: 800; }
+@media (max-width: 640px) { .rate-row { grid-template-columns: 1fr; gap: 2px; } }

@@ -102,3 +102,22 @@ test('학생 명단이 생기면 인식은 로그인 또는 APP_TOKEN 필요', (
   const t = s.post({ action: 'login', no: 3, pw: '0427' }).token;
   assert.equal(s.post({ ...req, session: t }).ok, true);
 });
+
+test('5단계: 오답 노트 저장·해결, 유형별 통계', () => {
+  const s = withStudents();
+  const t = s.post({ action: 'login', no: 3, pw: '0427' }).token;
+  const base = { kind: 'wrong', date: '2026-12-15', idx: 4, a: 426, b: 83, type: '3x2', answers: ['1', '2', '3'], mistakes: ['carry', 'times'] };
+  s.post({ action: 'save', session: t, items: [
+    { id: 'w', ...base },
+    { id: 'p', kind: 'problem', date: '2026-12-15', idx: 4, a: 426, b: 83, type: '3x2', answers: ['1'], status: 'failed', mistakes: ['carry'] },
+    { id: 'q', kind: 'problem', date: '2026-12-15', idx: 5, a: 22, b: 81, type: '2x2', answers: ['1782'], status: 'correct', mistakes: [] },
+  ] });
+  let prof = s.post({ action: 'me', session: t }).profile;
+  assert.deepEqual(prof.wrongNotes, [{ id: '2026-12-15-4', date: '2026-12-15', idx: 4, a: 426, b: 83, type: '3x2', answers: ['1', '2', '3'], mistakes: ['carry', 'times'], resolved: false, resolvedDate: null, reviews: 0 }]);
+  assert.deepEqual(prof.stats['2026-12-15'], { types: { '3x2': { n: 1, ok: 0 }, '2x2': { n: 1, ok: 1 } }, mistakes: { carry: 1 } });
+  s.post({ action: 'save', session: t, items: [{ id: 'w', ...base, resolved: true, resolvedDate: '2026-12-16', reviews: 1 }] });
+  prof = s.post({ action: 'me', session: t }).profile;
+  assert.equal(prof.wrongNotes.length, 1);
+  assert.equal(prof.wrongNotes[0].resolved, true);
+  assert.equal(prof.wrongNotes[0].resolvedDate, '2026-12-16');
+});

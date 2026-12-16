@@ -9,6 +9,9 @@ import { outbox } from './sync.js';
 import { encodeForSheet } from './strokes.js';
 import { calcStreak, isSchoolDay, monthGrid } from './calendar.js';
 import { CONFIG } from './config.js';
+import {
+  noteId, mergeNotes, pickReviews, earnedBadges, BADGES, statsFromDay, totalStats, recentDays,
+} from './learning.js';
 
 const $ = (s) => document.querySelector(s);
 const S = {
@@ -225,6 +228,9 @@ function renderHome() {
   else { $('#start-msg').textContent = ''; btn.textContent = '시작하기'; }
   renderCalendar();
   renderSync();
+  const open = allNotes(no).filter((n) => !n.resolved).length;
+  $('#notes-count').textContent = open ? `${open}` : '';
+  $('#notes-count').hidden = !open;
 }
 
 function stampImg(perfect, cls = 'stamp') {
@@ -307,7 +313,8 @@ function start() {
   if (!day) {
     const recent = store.recentKeys(no, date, 7);
     for (const k of store.getProfile(no)?.recentKeys || []) recent.add(k);
-    const problems = generateDay({ date, studentNo: no, counts: settings.countsFor(no), recentKeys: recent });
+    const reviews = pickReviews(allNotes(no), date);
+    const problems = generateDay({ date, studentNo: no, counts: settings.countsFor(no), recentKeys: recent, reviews });
     day = {
       date, studentNo: no, problems, idx: 0, elapsedMs: 0, finished: false,
       results: problems.map(() => ({ status: null, attempts: [], mistakes: [], ms: 0 })),
@@ -320,6 +327,180 @@ function start() {
   $('#top-student').textContent = S.session.name || `${no}번`;
   if (day.finished) showResult();
   else { show('screen-solve'); showProblem(); }
+}
+
+// ---------- 5단계: 오답 노트 ----------
+const allNotes = (no) => mergeNotes(store.getWrongNotes(no), store.getProfile(no)?.wrongNotes || []);
+
+function syncNote(n) {
+  outbox.add(S.session, {
+    kind: 'wrong', date: n.date, idx: n.idx, a: n.a, b: n.b, type: n.type, answers: n.answers || [],
+    mistakes: n.mistakes || [], resolved: !!n.resolved, resolvedDate: n.resolvedDate || null, reviews: n.reviews || 0,
+  });
+}
+
+/** 복습했을 때 원래 오답 고치기 (reviewed면 복습한 횟수 +1) */
+function updateNote(id, patch, reviewed = false) {
+  const n = allNotes(S.no).find((x) => x.id === id);
+  if (!n) return;
+  const next = { ...n, ...patch, reviews: (n.reviews || 0) + (reviewed ? 1 : 0) };
+  store.saveWrongNote(S.no, next);
+  syncNote(next);
+}
+
+let noteTab = 'open';
+function showNotes() {
+  resetSolve();
+  show('screen-notes');
+  renderNotes();
+}
+
+function renderNotes() {
+  document.querySelectorAll('[data-notes]').forEach((b) => b.classList.toggle('active', b.dataset.notes === noteTab));
+  const list = $('#note-list');
+  list.innerHTML = '';
+  const notes = allNotes(S.no).filter((n) => (noteTab === 'open' ? !n.resolved : n.resolved)).reverse();
+  if (!notes.length) {
+    list.innerHTML = `<p class="empty">${noteTab === 'open' ? '못 푼 문제가 없어요! 👏' : '아직 해결한 문제가 없어요.'}</p>`;
+    return;
+  }
+  for (const n of notes) {
+    const card = document.createElement('button');
+    card.className = 'note-card' + (n.resolved ? ' done' : '');
+    const [, m, d] = n.date.split('-').map(Number);
+    const mist = [...new Set((n.mistakes || []).filter((x) => x !== 'transcribe'))].map((x) => MISTAKES[x].label).join(', ');
+    card.innerHTML = `
+      <span class="note-date">${m}월 ${d}일</span>
+      <span class="note-q">${n.a} × ${n.b}</span>
+      <span class="note-mist">${mist || '실수 유형 기록 없음'}</span>
+      <span class="note-state">${n.resolved ? `✔ 해결 (${Number(n.resolvedDate?.slice(5, 7))}월 ${Number(n.resolvedDate?.slice(8))}일)` : n.reviews ? `복습 ${n.reviews}번 · 다음에 또 나와요` : '다음 날 복습으로 나와요'}</span>`;
+    card.addEventListener('click', () => {
+      openBoardModal({ a: n.a, b: n.b }, n.strokes || []);
+      $('#modal-info').textContent = `${n.answers?.length ? `내가 넣은 답: ${n.answers.join(', ')}` : ''}${n.strokes ? '' : ' · 손글씨는 처음 푼 탭에만 있어요'}`;
+    });
+    list.append(card);
+  }
+}
+
+// ---------- 5단계: 배지 ----------
+function updateBadges() {
+  const got = store.getBadges(S.no);
+  const now = earnedBadges({ summaries: summaries(S.no), notes: allNotes(S.no), holidays: holidays(S.no), today: todayStr() });
+  const fresh = [...now].filter((id) => !got[id]);
+  for (const id of fresh) got[id] = todayStr();
+  store.saveBadges(S.no, got);
+  return fresh;
+}
+
+function badgeEl(b, earned, note = '') {
+  const el = document.createElement('div');
+  el.className = 'badge' + (earned ? '' : ' locked');
+  el.title = b.desc;
+  const img = document.createElement('img');
+  img.src = CONFIG.BADGE_IMG;
+  img.alt = '';
+  img.onerror = () => { const e = document.createElement('span'); e.className = 'badge-emoji'; e.textContent = '🦉'; img.replaceWith(e); };
+  el.append(img);
+  el.insertAdjacentHTML('beforeend', `<b class="badge-mark">${b.mark}</b><span class="badge-label">${b.label}</span>${note ? `<span class="badge-note">${note}</span>` : ''}`);
+  return el;
+}
+
+// ---------- 5단계: 개인 기록 ----------
+function showRecords() {
+  resetSolve();
+  show('screen-records');
+  updateBadges();
+  renderRecords();
+}
+
+function renderRecords() {
+  const no = S.no;
+  // 날짜별 통계: 이 탭에 풀이가 있는 날은 탭 기록, 없는 날은 서버 기록
+  const byDate = { ...(store.getProfile(no)?.stats || {}) };
+  for (const day of store.listDays(no)) byDate[day.date] = statsFromDay(day);
+  const tot = totalStats(byDate);
+  $('#self-mistake').textContent = tot.topMistake
+    ? `나는 ${MISTAKES[tot.topMistake].self}.`
+    : '아직 실수 기록이 없어요.';
+
+  const days = recentDays(summaries(no), todayStr());
+  const label = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
+  barChart($('#chart-score'), days.map((d) => ({
+    label: label(d.date), value: d.score, tip: d.score == null ? `${label(d.date)} · 안 한 날` : `${label(d.date)} · ${d.score} / ${d.total}점`,
+  })), { max: 20, ticks: [0, 10, 20], unit: '점', name: '점수' });
+  const mins = days.map((d) => (d.ms == null ? null : Math.round(d.ms / 6000) / 10));
+  const maxMin = Math.max(10, ...mins.filter((x) => x != null));
+  const top = Math.ceil(maxMin / 10) * 10;
+  barChart($('#chart-time'), days.map((d, i) => ({
+    label: label(d.date), value: mins[i], tip: mins[i] == null ? `${label(d.date)} · 안 한 날` : `${label(d.date)} · ${fmtTime(d.ms)}`,
+  })), { max: top, ticks: [0, top / 2, top], unit: '분', name: '걸린 시간(분)' });
+
+  const rates = $('#type-rates');
+  rates.innerHTML = '';
+  for (const t of ['3x1', '2x2', '3x2', '3x3']) {
+    const v = tot.types[t];
+    const pct = v?.n ? Math.round((v.ok / v.n) * 100) : null;
+    rates.insertAdjacentHTML('beforeend', `
+      <div class="rate-row">
+        <span class="rate-name">${TYPE_INFO[t].label}</span>
+        <span class="rate-track"><span class="rate-bar" style="width:${pct ?? 0}%"></span></span>
+        <span class="rate-val">${pct == null ? '아직 없음' : `${pct}% <small>(${v.n}문제)</small>`}</span>
+      </div>`);
+  }
+
+  const got = store.getBadges(no);
+  const box = $('#badges');
+  box.innerHTML = '';
+  for (const b of BADGES) {
+    const date = got[b.id];
+    box.append(badgeEl(b, !!date, date ? `${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일` : '아직'));
+  }
+}
+
+/** 막대 그래프 하나 (한 가지 값, 한 가지 색). 마우스·펜을 올리면 값이 보이고, 표로도 볼 수 있다 */
+function barChart(host, data, { max, ticks, unit, name }) {
+  host.innerHTML = '';
+  host.dataset.mode = host.dataset.mode || 'chart';
+  if (host.dataset.mode === 'table') {
+    host.innerHTML = `<table class="chart-table"><tr><th>날짜</th><th>${name}</th></tr>${data
+      .map((d) => `<tr><td>${d.label}</td><td>${d.value == null ? '안 함' : `${d.value}${unit}`}</td></tr>`).join('')}</table>`;
+    return;
+  }
+  const W = 640, H = 200, L = 34, R = 8, T = 10, B = 26;
+  const pw = W - L - R, ph = H - T - B, slot = pw / data.length, bw = Math.min(26, slot - 6);
+  const y = (v) => T + ph - (v / max) * ph;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="최근 2주 ${name} 막대 그래프">`;
+  for (const t of ticks) {
+    svg += `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" class="grid"/>`;
+    svg += `<text x="${L - 6}" y="${y(t) + 4}" class="tick" text-anchor="end">${t}</text>`;
+  }
+  data.forEach((d, i) => {
+    const cx = L + slot * i + slot / 2;
+    if (d.value != null && d.value > 0) {
+      const top = y(d.value), x0 = cx - bw / 2, base = y(0), r = Math.min(4, (base - top) / 2);
+      svg += `<path class="bar" d="M${x0},${base} V${top + r} Q${x0},${top} ${x0 + r},${top} H${x0 + bw - r} Q${x0 + bw},${top} ${x0 + bw},${top + r} V${base} Z"/>`;
+    } else if (d.value == null) {
+      svg += `<line x1="${cx - 4}" x2="${cx + 4}" y1="${y(0) - 3}" y2="${y(0) - 3}" class="missing"/>`;
+    }
+    if (i % 2 === data.length % 2 || data.length <= 7) svg += `<text x="${cx}" y="${H - 8}" class="tick" text-anchor="middle">${d.label}</text>`;
+    svg += `<rect class="hit" x="${L + slot * i}" y="${T}" width="${slot}" height="${ph}" data-i="${i}"/>`;
+  });
+  svg += '</svg><div class="chart-tip" hidden></div>';
+  host.innerHTML = svg;
+  const tip = host.querySelector('.chart-tip');
+  host.querySelectorAll('.hit').forEach((h) => {
+    const showTip = () => {
+      const d = data[h.dataset.i];
+      tip.textContent = d.tip;
+      tip.hidden = false;
+      const hb = h.getBoundingClientRect(), cb = host.getBoundingClientRect();
+      tip.style.left = `${Math.min(cb.width - 120, Math.max(0, hb.left - cb.left + hb.width / 2 - 60))}px`;
+      host.querySelectorAll('.hit').forEach((x) => x.classList.toggle('on', x === h));
+    };
+    h.addEventListener('pointerenter', showTip);
+    h.addEventListener('pointerdown', showTip);
+  });
+  host.querySelector('svg').addEventListener('pointerleave', () => { tip.hidden = true; host.querySelectorAll('.hit').forEach((x) => x.classList.remove('on')); });
 }
 
 // ---------- 서버로 보낼 기록 ----------
@@ -463,6 +644,7 @@ function submitAnswer() {
     r.status = r.attempts.length === 1 ? 'correct' : 'fixed';
     saveNow();
     recordProblem(S.day.idx);
+    if (p.review && p.fromKey) updateNote(p.fromKey, { resolved: true, resolvedDate: S.day.date }, true);
     toast(r.status === 'correct' ? '정답! ⭕' : '고쳐서 맞혔어요! 👍');
     setPhase('done');
     setTimeout(nextProblem, 750);
@@ -589,18 +771,28 @@ function skipCells() {
 function failProblem() {
   const p = prob(), r = res(), i = S.day.idx;
   r.status = 'failed';
-  store.addWrongNote(S.no, {
-    date: S.day.date, a: p.a, b: p.b, type: p.type, key: p.key,
-    answers: r.attempts.map((x) => x.answer), mistakes: r.mistakes,
-    strokes: S.day.strokes[i] || [], resolved: false,
-  });
+  let where;
+  if (p.review && p.fromKey) {
+    // 복습 문제를 또 못 풀면 새 오답을 만들지 않고, 원래 오답이 내일 다시 나온다
+    updateNote(p.fromKey, {}, true);
+    where = '이 오답은 내일 다시 복습으로 나와요.';
+  } else {
+    const note = {
+      id: noteId(S.day.date, i), date: S.day.date, idx: i, a: p.a, b: p.b, type: p.type, key: p.key,
+      answers: r.attempts.map((x) => x.answer), mistakes: r.mistakes,
+      strokes: S.day.strokes[i] || [], resolved: false, resolvedDate: null, reviews: 0,
+    };
+    store.saveWrongNote(S.no, note);
+    syncNote(note);
+    where = '오답 노트에 저장했어요.';
+  }
   saveNow();
   recordProblem(i);
   S.board.clearMarks();
   S.board.setReadings(null);
   S.board.showSolution(true);
   setPhase('solution');
-  feedback(`정답은 <b>${(p.a * p.b).toLocaleString('ko-KR')}</b>이에요. 초록색 정답 풀이를 보고 다음 문제로 가요. (오답 노트에 저장했어요)`, 'info');
+  feedback(`정답은 <b>${(p.a * p.b).toLocaleString('ko-KR')}</b>이에요. 초록색 정답 풀이를 보고 다음 문제로 가요. (${where})`, 'info');
 }
 
 function nextProblem() {
@@ -626,6 +818,8 @@ function finishDay() {
   store.saveSummary(S.no, d.date, summary);
   saveNow();
   outbox.add(S.session, { kind: 'day', ...summary });
+  d.newBadges = updateBadges();
+  saveNow();
   showResult();
 }
 
@@ -655,6 +849,11 @@ function showResult() {
   t.innerHTML = `<b>달력에 도장을 찍었어요!</b><br>${n ? `🔥 연속 ${n}일째 했어요!` : ''}`;
   rs.append(t);
 
+  const nb = $('#res-badges');
+  nb.innerHTML = '';
+  nb.hidden = !d.newBadges?.length;
+  for (const id of d.newBadges || []) nb.append(badgeEl(BADGES.find((x) => x.id === id), true, '새 배지!'));
+
   const tally = {};
   d.results.forEach((r) => r.mistakes.forEach((m) => { tally[m] = (tally[m] || 0) + 1; }));
   const top = Object.entries(tally).sort((a, b) => b[1] - a[1])[0];
@@ -676,19 +875,26 @@ function showResult() {
 
 function openReview(i) {
   const d = S.day, p = d.problems[i], r = d.results[i];
-  $('#modal').hidden = false;
-  $('#modal-title').textContent = `${i + 1}번  ${p.a} × ${p.b} = ${(p.a * p.b).toLocaleString('ko-KR')}`;
+  openBoardModal(p, d.strokes[i] || []);
   const label = { correct: '처음에 맞힘', fixed: '고쳐서 맞힘', failed: '오답 노트로' }[r.status] || '';
   $('#modal-info').textContent = `${label}${r.attempts.length ? ` · 입력한 답: ${r.attempts.map((x) => x.answer).join(', ')}` : ''}`;
-  const board = new Board($('#modal-board'), p, { strokes: d.strokes[i] || [], readOnly: true, maxUnit: 70 });
+  $('#modal-title').textContent = `${i + 1}번  ${p.a} × ${p.b} = ${(p.a * p.b).toLocaleString('ko-KR')}`;
+}
+
+function openBoardModal(p, strokes) {
+  $('#modal').hidden = false;
+  $('#modal-title').textContent = `${p.a} × ${p.b} = ${(p.a * p.b).toLocaleString('ko-KR')}`;
+  $('#modal-info').textContent = '';
+  const board = new Board($('#modal-board'), p, { strokes, readOnly: true, maxUnit: 70 });
   const solBtn = $('#modal-sol');
-  let on = false;
-  solBtn.textContent = '정답 풀이 보기';
+  solBtn.textContent = '정답 풀이 한 줄씩 보기';
   solBtn.onclick = () => {
-    on = !on;
-    if (on) board.showSolution(false); else board.hideSolution();
-    solBtn.textContent = on ? '정답 풀이 숨기기' : '정답 풀이 보기';
+    if (solBtn.dataset.done) { board.hideSolution(); delete solBtn.dataset.done; solBtn.textContent = '정답 풀이 한 줄씩 보기'; return; }
+    const more = board.stepSolution();
+    solBtn.textContent = more ? '다음 줄 보기' : '정답 풀이 숨기기';
+    if (!more) solBtn.dataset.done = '1';
   };
+  delete solBtn.dataset.done;
   $('#modal-close').onclick = () => { board.destroy(); $('#modal').hidden = true; };
 }
 
@@ -738,6 +944,16 @@ function init() {
   $('#btn-pin-back').addEventListener('click', () => showLogin());
   $('#btn-logout').addEventListener('click', logout);
   $('#cal-prev').addEventListener('click', () => moveMonth(-1));
+  $('#btn-notes').addEventListener('click', showNotes);
+  $('#btn-records').addEventListener('click', showRecords);
+  document.querySelectorAll('[data-go-home]').forEach((b) => b.addEventListener('click', showHome));
+  document.querySelectorAll('[data-notes]').forEach((b) => b.addEventListener('click', () => { noteTab = b.dataset.notes; renderNotes(); }));
+  document.querySelectorAll('[data-table]').forEach((b) => b.addEventListener('click', () => {
+    const host = $(b.dataset.table === 'score' ? '#chart-score' : '#chart-time');
+    host.dataset.mode = host.dataset.mode === 'table' ? 'chart' : 'table';
+    b.textContent = host.dataset.mode === 'table' ? '그래프로 보기' : '표로 보기';
+    renderRecords();
+  }));
   $('#cal-next').addEventListener('click', () => moveMonth(1));
   $('#btn-home').addEventListener('click', () => { saveNow(); showHome(); });
   $('#btn-result-home').addEventListener('click', showHome);

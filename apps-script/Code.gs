@@ -2,6 +2,7 @@
  * 매일 곱셈 20 — Apps Script 웹앱
  *   3단계: 손글씨 인식 (Gemini)
  *   4단계: 번호·비밀번호 로그인, 구글 시트 기록 저장, 쉬는 날(학사 달력)
+ *   5단계: 오답 노트, 유형별 정답률·실수 유형 통계
  *
  * 구글 시트에서 [확장 프로그램 → Apps Script]로 만들면 그 시트에 저장한다.
  * (따로 만든 프로젝트라면 스크립트 속성 SHEET_ID에 시트 ID를 넣는다.)
@@ -36,9 +37,15 @@ const SHEETS = {
   days: { name: '하루기록', head: ['id', '날짜', '번호', '점수', '문제 수', '고쳐서 맞힘', '오답 노트', '걸린 시간(초)', '완료', '저장 시각'] },
   strokes: { name: '손글씨', head: ['id', '날짜', '번호', '순서', '문제', '펜 획(압축)', '저장 시각'] },
   holidays: { name: '쉬는날', head: ['시작 날짜', '끝 날짜(하루면 비움)', '이름(예: 겨울방학)'] },
+  wrong: { name: '오답노트', head: ['id', '날짜', '번호', '순서', '문제', '유형', '정답', '입력한 답', '실수 유형', '해결', '해결한 날', '복습한 횟수', '저장 시각'] },
 };
 const RESULT_LABEL = { correct: '맞음', fixed: '고쳐서 맞음', failed: '오답 노트' };
 const MISTAKE_LABEL = { times: '구구단', carry: '받아올림', align: '자리 맞추기', add: '덧셈', transcribe: '옮겨 쓰기' };
+const RESULT_CODE = { '맞음': 'correct', '고쳐서 맞음': 'fixed', '오답 노트': 'failed' };
+const MISTAKE_CODE = { '구구단': 'times', '받아올림': 'carry', '자리 맞추기': 'align', '덧셈': 'add', '옮겨 쓰기': 'transcribe' };
+const codesOf_ = function (text) {
+  return String(text || '').split(',').map(function (x) { return MISTAKE_CODE[x.trim()]; }).filter(Boolean);
+};
 
 function prop_(name) {
   const v = PropertiesService.getScriptProperties().getProperty(name);
@@ -203,7 +210,28 @@ function profile_(st) {
   const recentKeys = rows_('records')
     .filter(function (r) { const d = dateStr_(r[1]); return Number(r[2]) === st.no && d >= from7 && d < today; })
     .map(function (r) { return String(r[4]).replace(/\s/g, '').replace('×', 'x'); });
-  return { no: st.no, name: st.name, history: history, holidays: holidays_(), recentKeys: recentKeys, today: today };
+  // 날짜별 유형 정답률과 실수 유형 (개인 기록 화면용)
+  const stats = {};
+  rows_('records').forEach(function (r) {
+    if (Number(r[2]) !== st.no) return;
+    const d = dateStr_(r[1]);
+    const day = stats[d] || (stats[d] = { types: {}, mistakes: {} });
+    const t = String(r[5]);
+    const ts = day.types[t] || (day.types[t] = { n: 0, ok: 0 });
+    ts.n++;
+    if (RESULT_CODE[String(r[9])] === 'correct') ts.ok++;
+    codesOf_(r[10]).forEach(function (m) { day.mistakes[m] = (day.mistakes[m] || 0) + 1; });
+  });
+  const wrongNotes = rows_('wrong')
+    .filter(function (r) { return Number(r[2]) === st.no; })
+    .map(function (r) {
+      const ab = String(r[4]).split('×').map(function (x) { return Number(x.trim()); });
+      return { id: String(r[0]).replace(/^(\d{4}-\d{2}-\d{2})-\d+-(\d+)$/, '$1-$2'), date: dateStr_(r[1]), idx: Number(r[3]) - 1,
+        a: ab[0], b: ab[1], type: String(r[5]), answers: String(r[7]).split(',').map(function (x) { return x.trim(); }).filter(Boolean),
+        mistakes: codesOf_(r[8]), resolved: String(r[9]) === 'Y', resolvedDate: dateStr_(r[10]) || null, reviews: Number(r[11]) || 0 };
+    });
+  return { no: st.no, name: st.name, history: history, holidays: holidays_(), recentKeys: recentKeys, today: today,
+    stats: stats, wrongNotes: wrongNotes };
 }
 
 // 쉬는 날 목록 (기간은 하루씩 펼친다. 앞뒤 1년만)
@@ -242,6 +270,13 @@ function save_(st, items) {
         upsert_('days', [
           date + '-' + st.no, date, st.no, Number(it.score) | 0, Number(it.total) | 0, Number(it.fixed) | 0,
           Number(it.failed) | 0, Math.round(Number(it.ms || 0) / 1000), 'Y', now,
+        ]);
+      } else if (it.kind === 'wrong') {
+        const idx = Number(it.idx) | 0;
+        upsert_('wrong', [
+          date + '-' + st.no + '-' + idx, date, st.no, idx + 1, it.a + ' × ' + it.b, String(it.type || ''), it.a * it.b,
+          (it.answers || []).join(', '), (it.mistakes || []).map(function (m) { return MISTAKE_LABEL[m] || m; }).join(', '),
+          it.resolved ? 'Y' : '', /^\d{4}-\d{2}-\d{2}$/.test(it.resolvedDate) ? it.resolvedDate : '', Number(it.reviews) | 0, now,
         ]);
       } else if (it.kind === 'strokes') {
         const idx = Number(it.idx) | 0;

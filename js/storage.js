@@ -43,12 +43,24 @@ export const store = {
     set(`summary:${no}`, all);
   },
 
-  getWrongNotes: (no) => get(`wrong:${no}`, []),
-  addWrongNote(no, note) {
-    const all = get(`wrong:${no}`, []);
+  getWrongNotes: (no) => get(`wrong:${no}`, []).map((n) => ({ ...n, id: n.id || `${n.date}-${n.key}` })),
+  // 같은 id면 고치고, 없으면 넣는다
+  saveWrongNote(no, note) {
+    const all = store.getWrongNotes(no).filter((n) => n.id !== note.id);
     all.push(note);
     set(`wrong:${no}`, all);
   },
+  // 이 탭에 있는 날짜별 풀이 기록
+  listDays(no) {
+    const out = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k.startsWith(`${P}day:${no}:`)) out.push(get(k.slice(P.length)));
+    }
+    return out.filter(Boolean);
+  },
+  getBadges: (no) => get(`badges:${no}`, {}),
+  saveBadges: (no, b) => set(`badges:${no}`, b),
 
   // 3단계: AI 인식 기록 (호출 수, 실패 수, 학생이 고친 칸)
   getOcrStats: () => get('ocr', { calls: 0, fails: 0, cells: 0, fixes: 0, confusions: {}, byDate: {} }),

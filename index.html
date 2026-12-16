@@ -53,6 +53,10 @@
         <p class="muted" id="home-date"></p>
         <button class="btn primary big" id="btn-start">시작하기</button>
         <p class="muted small" id="start-msg"></p>
+        <div class="home-links">
+          <button class="btn" id="btn-notes">📒 오답 노트 <span class="pill" id="notes-count"></span></button>
+          <button class="btn" id="btn-records">📈 내 기록</button>
+        </div>
         <div class="home-foot">
           <span class="sync-state small" id="home-sync"></span>
           <button class="btn ghost small" id="btn-logout">로그아웃</button>
@@ -71,6 +75,49 @@
           <span><i class="dot off"></i>쉬는 날</span>
         </div>
       </div>
+    </div>
+  </main>
+
+  <!-- 오답 노트 -->
+  <main id="screen-notes" class="screen" hidden>
+    <div class="page">
+      <div class="page-head">
+        <h1>📒 오답 노트</h1>
+        <button class="btn ghost small" data-go-home>첫 화면으로</button>
+      </div>
+      <p class="muted">세 번 안에 못 맞힌 문제예요. 다음 날 비슷한 문제가 복습으로 나오고, 맞히면 <b>해결</b>돼요.</p>
+      <div class="note-tabs" role="tablist">
+        <button class="tool active" data-notes="open">아직 못 푼 문제</button>
+        <button class="tool" data-notes="done">해결한 문제</button>
+      </div>
+      <div class="note-list" id="note-list"></div>
+    </div>
+  </main>
+
+  <!-- 개인 기록 -->
+  <main id="screen-records" class="screen" hidden>
+    <div class="page">
+      <div class="page-head">
+        <h1>📈 내 기록</h1>
+        <button class="btn ghost small" data-go-home>첫 화면으로</button>
+      </div>
+      <p class="self-mistake" id="self-mistake"></p>
+      <section class="card rec-card">
+        <div class="rec-title"><h2>최근 2주 점수</h2><button class="btn ghost small" data-table="score">표로 보기</button></div>
+        <div class="chart" id="chart-score"></div>
+      </section>
+      <section class="card rec-card">
+        <div class="rec-title"><h2>최근 2주 걸린 시간</h2><button class="btn ghost small" data-table="time">표로 보기</button></div>
+        <div class="chart" id="chart-time"></div>
+      </section>
+      <section class="card rec-card">
+        <h2>유형별 정답률 <small class="muted">처음에 맞힌 비율</small></h2>
+        <div id="type-rates"></div>
+      </section>
+      <section class="card rec-card">
+        <h2>배지</h2>
+        <div class="badges" id="badges"></div>
+      </section>
     </div>
   </main>
 
@@ -112,6 +159,7 @@
       </div>
       <p class="celebrate" id="res-record" hidden>🎉 최고 기록을 넘었어요!</p>
       <div class="res-streak" id="res-streak"></div>
+      <div class="new-badges" id="res-badges" hidden></div>
       <p class="res-mistake" id="res-mistake"></p>
       <h2>문제별 결과 <small class="muted">누르면 내 풀이를 볼 수 있어요</small></h2>
       <div class="res-grid" id="res-grid"></div>
@@ -129,7 +177,7 @@
       <div class="modal-board" id="modal-board"></div>
       <div class="modal-foot">
         <span id="modal-info" class="muted"></span>
-        <button class="btn small" id="modal-sol">정답 풀이 보기</button>
+        <button class="btn small" id="modal-sol">정답 풀이 한 줄씩 보기</button>
       </div>
     </div>
   </div>

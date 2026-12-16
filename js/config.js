@@ -10,4 +10,6 @@ export const CONFIG = {
   // 달력 도장 그림. 부캉이 캐릭터 그림(png/svg)을 img 폴더에 넣고 경로를 바꾼다
   STAMP_IMG: 'img/stamp.svg',
   STAMP_PERFECT_IMG: 'img/stamp-perfect.svg',
+  // 배지 그림 (부캉이 캐릭터로 바꿀 자리)
+  BADGE_IMG: 'img/badge.svg',
 };
