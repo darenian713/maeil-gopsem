@@ -454,7 +454,7 @@ function testGemini() {
 // 6단계: 설정
 // =====================================================================
 const TYPE_KEYS = ['3x1', '2x2', '3x2', '3x3'];
-const DEFAULT_APP_SETTINGS = { counts: { '3x1': 3, '2x2': 3, '3x2': 7, '3x3': 7 }, maxAttempts: 3, penOnly: true, aiEnabled: true };
+const DEFAULT_APP_SETTINGS = { counts: { '3x1': 3, '2x2': 3, '3x2': 7, '3x3': 7 }, maxAttempts: 3, penOnly: true, inputMode: 'cells' };
 
 // "3x1:3, 2x2:3, 3x2:7, 3x3:7" ↔ { '3x1': 3, ... }
 function parseCounts_(text) {
@@ -483,14 +483,14 @@ function appSettings_() {
     if (k === '유형별 문제 수') s.counts = parseCounts_(v) || s.counts;
     if (k === '문제당 시도 횟수') s.maxAttempts = Math.max(1, Math.min(5, Number(v) || 3));
     if (k === '펜 전용 모드') s.penOnly = v.toUpperCase() !== 'N';
-    if (k === 'AI 손글씨 인식') s.aiEnabled = v.toUpperCase() !== 'N';
+    if (k === '입력 방식') s.inputMode = v.indexOf('펜') === 0 ? 'pen' : 'cells';
   });
   return s;
 }
 
 function studentSettings_(st) {
   const s = appSettings_();
-  return { counts: st.counts || s.counts, maxAttempts: s.maxAttempts, penOnly: s.penOnly, aiEnabled: s.aiEnabled };
+  return { counts: st.counts || s.counts, maxAttempts: s.maxAttempts, penOnly: s.penOnly, inputMode: s.inputMode };
 }
 
 function rewrite_(key, rows) {
@@ -508,7 +508,7 @@ function saveSettings_(x) {
     ['유형별 문제 수', formatCounts_(counts), '기본 문제 수. 학생 탭에서 학생마다 따로 정할 수 있어요'],
     ['문제당 시도 횟수', String(Math.max(1, Math.min(5, Number(x.maxAttempts) || 3))), '이만큼 틀리면 정답 풀이를 보여 줘요 (1~5)'],
     ['펜 전용 모드', x.penOnly === false ? 'N' : 'Y', 'Y면 손바닥 터치를 무시해요. 학생이 탭에서 바꿀 수 있어요'],
-    ['AI 손글씨 인식', x.aiEnabled === false ? 'N' : 'Y', 'N이면 학생이 칸별 숫자를 직접 넣어요'],
+    ['입력 방식', x.inputMode === 'pen' ? '펜' : '칸', '칸: 칸에 키패드로 숫자를 채우고 틀린 칸을 바로 표시 / 펜: 펜으로 쓰고 답만 넣으면 틀린 자리 표시'],
   ]);
   return { ok: true, settings: appSettings_() };
 }

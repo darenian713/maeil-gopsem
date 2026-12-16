@@ -265,14 +265,16 @@ export class Board {
   setMarks(list) { this.ov.marks = list || []; this.renderOverlay(); }
   clearMarks() { this.ov.marks = []; this.renderOverlay(); }
 
-  /** 칸별 숫자 입력 모드. vals를 직접 바꾸고, 칸을 누르면 onSelect(r,c) */
+  /**
+   * 칸에 키패드로 숫자 채우기. 숫자는 칸 가운데 크게 보이고, 펜은 칸 밖(받아올림 공간)에서 그대로 쓴다.
+   * vals는 밖에서 바꾸고 renderOverlay/updateEntry로 다시 그린다. 칸을 누르면 onSelect(r,c) (없으면 보기 전용)
+   */
   showEntry(vals, sel, onSelect) {
     this.ov.entry = { vals, sel, onSelect };
-    this.setLocked(true);
     this.renderOverlay();
   }
   updateEntry(sel) { if (this.ov.entry) { this.ov.entry.sel = sel; this.renderOverlay(); } }
-  hideEntry() { this.ov.entry = null; this.setLocked(false); this.renderOverlay(); }
+  hideEntry() { this.ov.entry = null; this.renderOverlay(); }
 
   /** 읽은 숫자를 학생 글씨 위에 작게 보여 준다 (AI 인식 결과나 직접 입력 값) */
   setReadings(vals) { this.ov.readings = vals; this.renderOverlay(); }
@@ -313,11 +315,6 @@ export class Board {
       ov.append(el);
       return el;
     };
-    for (const m of this.ov.marks) {
-      const el = document.createElement('div');
-      el.className = 'mark mark-wrong';
-      place(el, m.r, m.c);
-    }
     if (this.ov.readings && !this.ov.entry) {
       this.ov.readings.forEach((row, r) => row.forEach((v, c) => {
         if (v === '') return;
@@ -344,19 +341,24 @@ export class Board {
     if (ent) {
       this.model.rows.forEach((_, r) => {
         for (let c = 0; c < this.model.W; c++) {
-          const el = document.createElement('button');
-          el.type = 'button';
-          el.className = 'entry-cell' + (ent.sel && ent.sel.r === r && ent.sel.c === c ? ' selected' : '');
-          el.setAttribute('aria-label', `${r + 1}번째 줄 오른쪽에서 ${c + 1}번째 칸`);
-          const badge = document.createElement('span');
-          badge.className = 'entry-val';
-          badge.style.fontSize = 0.34 * u + 'px';
-          badge.textContent = ent.vals[r][c];
-          el.append(badge);
-          el.addEventListener('click', () => ent.onSelect(r, c));
+          const el = document.createElement(ent.onSelect ? 'button' : 'div');
+          const selected = ent.sel && ent.sel.r === r && ent.sel.c === c;
+          el.className = 'type-cell' + (selected ? ' selected' : '') + (ent.onSelect ? '' : ' static');
+          if (ent.onSelect) {
+            el.type = 'button';
+            el.setAttribute('aria-label', `${r + 1}번째 줄 오른쪽에서 ${c + 1}번째 칸`);
+            el.addEventListener('pointerdown', (e) => { e.preventDefault(); ent.onSelect(r, c); });
+          }
+          el.textContent = ent.vals[r]?.[c] || '';
+          el.style.fontSize = 0.66 * u + 'px';
           place(el, r, c);
         }
       });
+    }
+    for (const m of this.ov.marks) {
+      const el = document.createElement('div');
+      el.className = 'mark mark-wrong';
+      place(el, m.r, m.c);
     }
   }
 }

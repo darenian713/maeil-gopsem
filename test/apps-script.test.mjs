@@ -186,10 +186,10 @@ test('6단계: 학생 관리, 설정, 학사 달력, 학생에게 설정 전달'
   assert.equal(admin.students[1].counts['3x2'], 10);
   assert.equal(s.ss.sheets['학생'].data.length, 4, '남은 줄은 비워짐');
   assert.equal(s.ss.sheets['학생'].data[3][0], '');
-  s.post({ action: 'saveSettings', teacher: t, settings: { counts: { '3x1': 2, '2x2': 2, '3x2': 8, '3x3': 8 }, maxAttempts: 2, penOnly: false, aiEnabled: true } });
+  s.post({ action: 'saveSettings', teacher: t, settings: { counts: { '3x1': 2, '2x2': 2, '3x2': 8, '3x3': 8 }, maxAttempts: 2, penOnly: false, inputMode: 'pen' } });
   s.post({ action: 'saveHolidays', teacher: t, holidays: [{ start: '2027-01-01', end: '', name: '신정' }, { start: 'bad' }] });
   const p3 = s.post({ action: 'login', no: 3, pw: '0427' }).profile;
-  assert.deepEqual(p3.settings, { counts: { '3x1': 2, '2x2': 2, '3x2': 8, '3x3': 8 }, maxAttempts: 2, penOnly: false, aiEnabled: true });
+  assert.deepEqual(p3.settings, { counts: { '3x1': 2, '2x2': 2, '3x2': 8, '3x3': 8 }, maxAttempts: 2, penOnly: false, inputMode: 'pen' });
   assert.ok(p3.holidays.includes('2027-01-01'));
   const p7 = s.post({ action: 'login', no: 7, pw: '0007' }).profile;
   assert.equal(p7.settings.counts['3x2'], 10, '학생별 문제 수가 우선');

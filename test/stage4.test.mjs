@@ -48,3 +48,12 @@ test('CSV: BOM, 쉼표·따옴표·줄바꿈 처리', async () => {
   assert.equal(toCsv([['날짜', '입력한 답'], ['2026-12-16', '2072, 2082'], ['x', 'a"b\nc']]),
     '﻿날짜,입력한 답\r\n2026-12-16,"2072, 2082"\r\nx,"a""b\nc"');
 });
+
+test('칸 숫자를 손글씨 기록에 붙여 저장', async () => {
+  const { encodeForSheet, decodeCells, decodeStrokes } = await import('../js/strokes.js');
+  const vals = [['3', '3', '1', '2', ''], ['', '2', '2', '4', '1']];
+  const t = encodeForSheet([{ pts: [[1, 2], [1.5, 2.5]] }], vals);
+  assert.deepEqual(decodeCells(t), vals);
+  assert.deepEqual(decodeStrokes(t), [{ pts: [[1, 2], [1.5, 2.5]] }]);
+  assert.equal(decodeCells(encodeForSheet([])), null);
+});

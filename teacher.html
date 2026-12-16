@@ -118,7 +118,9 @@
         <span class="muted small">이만큼 틀리면 정답 풀이를 보여 주고 오답 노트에 넣어요</span>
       </label>
       <label class="t-row"><input type="checkbox" id="set-pen"> 펜 전용 모드 (손바닥 터치 무시) <span class="muted small">학생이 탭에서 바꾼 값이 우선이에요</span></label>
-      <label class="t-row"><input type="checkbox" id="set-ai"> AI 손글씨 인식 <span class="muted small">끄면 학생이 칸별 숫자를 직접 넣어요</span></label>
+      <label class="t-row">입력 방식
+        <select id="set-mode" class="tool"><option value="cells">칸에 키패드로 채우기 (틀린 칸 표시)</option><option value="pen">펜으로 쓰고 답만 넣기 (틀린 자리 표시)</option></select>
+      </label>
       <h2>학생별 문제 수 <small class="muted">비워 두면 기본을 따라요</small></h2>
       <table class="t-table" id="set-stu"></table>
       <div class="t-actions">

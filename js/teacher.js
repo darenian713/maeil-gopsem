@@ -3,7 +3,7 @@ import { api, isServerOn } from './api.js';
 import { Board } from './board.js';
 import { barChart } from './chart.js';
 import { downloadCsv } from './csv.js';
-import { decodeStrokes } from './strokes.js';
+import { decodeStrokes, decodeCells } from './strokes.js';
 import { monthGrid, isSchoolDay, shiftDate, fmtDate } from './calendar.js';
 import { MISTAKES } from './grid.js';
 import { TYPE_INFO, TYPE_ORDER, DEFAULT_COUNTS } from './problems.js';
@@ -189,19 +189,24 @@ async function showStrokes(no, date, idx, a, b, info) {
   $('#modal').hidden = false;
   $('#modal-title').textContent = `${a} × ${b} = ${(a * b).toLocaleString('ko-KR')}`;
   $('#modal-info').textContent = '손글씨를 불러오는 중…';
-  let strokes = [];
+  let strokes = [], cells = null;
   try {
-    strokes = decodeStrokes((await call('strokes', { no, date, idx })).data);
+    const data = (await call('strokes', { no, date, idx })).data;
+    strokes = decodeStrokes(data);
+    cells = decodeCells(data);
     $('#modal-info').textContent = info;
   } catch {
     $('#modal-info').textContent = `${info} · 손글씨가 저장되어 있지 않아요`;
   }
   const board = new Board($('#modal-board'), { a, b }, { strokes, readOnly: true, maxUnit: 70 });
+  if (cells) board.showEntry(cells, null, null);
   let on = false;
   $('#modal-sol').textContent = '정답 풀이 보기';
   $('#modal-sol').onclick = () => {
     on = !on;
-    if (on) board.showSolution(false); else board.hideSolution();
+    // 정답 풀이를 볼 때 학생이 넣은 숫자는 칸 귀퉁이에 작게
+    if (on) { if (cells) { board.hideEntry(); board.setReadings(cells); } board.showSolution(false); }
+    else { board.hideSolution(); board.setReadings(null); if (cells) board.showEntry(cells, null, null); }
     $('#modal-sol').textContent = on ? '정답 풀이 숨기기' : '정답 풀이 보기';
   };
   $('#modal-close').onclick = () => { board.destroy(); $('#modal').hidden = true; };
@@ -286,7 +291,7 @@ function renderSettings() {
   countInputs($('#set-counts'), s.counts || DEFAULT_COUNTS);
   $('#set-attempts').value = String(s.maxAttempts);
   $('#set-pen').checked = s.penOnly;
-  $('#set-ai').checked = s.aiEnabled;
+  $('#set-mode').value = s.inputMode === 'pen' ? 'pen' : 'cells';
   const tb = $('#set-stu');
   tb.innerHTML = '<tr><th>학생</th><th>유형별 문제 수</th></tr>';
   for (const st of T.admin.students) {
@@ -304,7 +309,7 @@ async function saveSettings() {
   try {
     await call('saveSettings', { settings: {
       counts: readCounts($('#set-counts')), maxAttempts: Number($('#set-attempts').value),
-      penOnly: $('#set-pen').checked, aiEnabled: $('#set-ai').checked,
+      penOnly: $('#set-pen').checked, inputMode: $('#set-mode').value,
     } });
     // 학생별 문제 수는 학생 명단에 함께 저장된다
     const per = Object.fromEntries([...document.querySelectorAll('#set-stu tr[data-no]')].map((tr) => [tr.dataset.no, readCounts(tr.querySelector('.counts'))]));

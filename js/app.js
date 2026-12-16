@@ -1,12 +1,11 @@
 // 화면 흐름: 로그인 → 첫 화면(연속 기록·달력) → 풀이(펜 + 키패드) → 결과
 import { generateDay, TYPE_INFO } from './problems.js';
-import { classify, MISTAKES } from './grid.js';
+import { classify, MISTAKES, emptyValues, hasAnyValue } from './grid.js';
 import { Board } from './board.js';
 import { store, settings, todayStr } from './storage.js';
-import { recognizeBoard, isRecognizerOn, RECOGNIZE_MESSAGES } from './recognizer.js';
 import { api, isServerOn } from './api.js';
 import { outbox } from './sync.js';
-import { encodeForSheet, decodeStrokes } from './strokes.js';
+import { encodeForSheet, decodeStrokes, decodeCells } from './strokes.js';
 import { calcStreak, isSchoolDay, monthGrid } from './calendar.js';
 import { CONFIG } from './config.js';
 import { barChart } from './chart.js';
@@ -17,7 +16,8 @@ import {
 const $ = (s) => document.querySelector(s);
 const S = {
   no: null, session: null, day: null, board: null, pinNo: null, pin: '', calMonth: null,
-  phase: 'idle', // solve | reading | solution | done
+  phase: 'idle', // solve | solution | done
+  mode: 'cells', // cells: 칸에 키패드로 채우기 | pen: 펜으로 쓰고 답만 넣기
   answer: '', sel: null, vals: null, lastTick: 0, saveTimer: null,
 };
 
@@ -300,7 +300,6 @@ function renderSync() {
 
 function resetSolve() {
   S.phase = 'idle';
-  S.readToken = null;
   S.board?.destroy();
   S.board = null;
   S.day = null;
@@ -376,7 +375,7 @@ function renderNotes() {
       <span class="note-state">${n.resolved ? `✔ 해결 (${Number(n.resolvedDate?.slice(5, 7))}월 ${Number(n.resolvedDate?.slice(8))}일)` : n.reviews ? `복습 ${n.reviews}번 · 다음에 또 나와요` : '다음 날 복습으로 나와요'}</span>`;
     card.addEventListener('click', async () => {
       const info = n.answers?.length ? `내가 넣은 답: ${n.answers.join(', ')}` : '';
-      openBoardModal({ a: n.a, b: n.b }, n.strokes || []);
+      openBoardModal({ a: n.a, b: n.b }, n.strokes || [], n.cells || null);
       $('#modal-info').textContent = info;
       // 다른 탭에서 푼 문제면 서버에 저장된 손글씨를 가져온다
       if (n.strokes || !isServerOn() || !S.session?.token) return;
@@ -384,7 +383,7 @@ function renderNotes() {
       try {
         const { data } = await api('strokes', { session: S.session.token, date: n.date, idx: n.idx });
         if ($('#modal').hidden) return;
-        openBoardModal({ a: n.a, b: n.b }, decodeStrokes(data));
+        openBoardModal({ a: n.a, b: n.b }, decodeStrokes(data), decodeCells(data));
         $('#modal-info').textContent = info;
       } catch {
         if (!$('#modal').hidden) $('#modal-info').textContent = `${info} · 손글씨가 저장되어 있지 않아요`;
@@ -478,14 +477,13 @@ function recordProblem(i) {
   });
   // 손글씨는 틀린 적이 있는 문제만, 펜 획 좌표를 압축해서
   if (r.status !== 'correct') {
-    outbox.add(S.session, { kind: 'strokes', date: d.date, idx: i, a: p.a, b: p.b, data: encodeForSheet(d.strokes[i] || []) });
+    outbox.add(S.session, { kind: 'strokes', date: d.date, idx: i, a: p.a, b: p.b, data: encodeForSheet(d.strokes[i] || [], d.cells?.[i] || null) });
   }
 }
 
 // ---------- 풀이 화면 ----------
 function showProblem() {
   const p = prob(), i = S.day.idx;
-  S.readToken = null;
   S.board?.destroy();
   S.board = new Board($('#board-host'), p, {
     strokes: S.day.strokes[i] || [],
@@ -493,13 +491,21 @@ function showProblem() {
     onChange: (strokes) => { S.day.strokes[i] = strokes; saveSoon(); },
   });
   S.board.setTool(document.querySelector('.tool[data-tool].active')?.dataset.tool || 'pen');
+  S.mode = settings.all().inputMode === 'pen' ? 'pen' : 'cells';
   S.answer = '';
   S.vals = null;
+  if (S.mode === 'cells') {
+    S.vals = S.day.cells[i] ? S.day.cells[i].map((row) => [...row]) : emptyValues(S.board.model);
+    S.sel = { r: 0, c: 0 };
+    S.board.showEntry(S.vals, S.sel, selectCell);
+  }
   $('#type-label').textContent = (p.review ? '복습 · ' : '') + TYPE_INFO[p.type].label;
   updateTop();
   const n = res().attempts.length;
   setPhase('solve');
-  feedback(n ? `다시 풀어 봐요 (${n}/${settings.all().maxAttempts}번 틀렸어요)` : '칸에 펜으로 풀고, 답을 키패드로 넣어요.');
+  if (n) feedback(`다시 풀어 봐요 (${n}/${settings.all().maxAttempts}번 틀렸어요)`);
+  else if (S.mode === 'cells') feedback('칸을 누르고 <b>키패드로 숫자</b>를 채워요. 받아올림은 위 빈 공간에 펜으로 써요. 다 채우면 <b>확인</b>!');
+  else feedback('칸에 펜으로 풀고, 답을 키패드로 넣어요.');
 }
 
 function updateTop() {
@@ -512,17 +518,23 @@ function setPhase(phase) {
   renderAnswer();
   renderSideActions();
   $('.toolbar').classList.toggle('disabled', phase !== 'solve');
-  $('#screen-solve').classList.toggle('busy', phase === 'reading');
 }
+
+// 칸 입력: 마지막 줄(곱 또는 합) 숫자가 곧 답
+const lastRowAnswer = () => {
+  const row = S.vals[S.vals.length - 1];
+  return [...row].reverse().join('').replace(/^0+(?=\d)/, '');
+};
 
 function renderAnswer() {
   const box = $('#answer-box');
-  const label = $('#answer-label');
-  label.textContent = '답';
-  box.textContent = S.answer || ' ';
+  const cells = S.mode === 'cells' && S.vals;
+  $('#answer-label').textContent = cells ? '답 (마지막 줄)' : '답';
+  box.textContent = (cells ? lastRowAnswer() : S.answer) || ' ';
   const ok = $('#key-ok');
-  const off = S.phase === 'solution' || S.phase === 'reading';
-  if (ok) ok.disabled = off || (S.phase === 'solve' && !S.answer);
+  const off = S.phase !== 'solve';
+  const empty = cells ? !hasAnyValue(S.vals) : !S.answer;
+  if (ok) ok.disabled = off || empty;
   for (const k of document.querySelectorAll('#keypad button')) {
     if (k.id !== 'key-ok') k.disabled = off;
   }
@@ -538,8 +550,8 @@ function renderSideActions() {
     b.addEventListener('click', fn);
     box.append(b);
   };
-  if (S.phase === 'reading') {
-    add('기다리지 않고 다시 풀기', 'ghost', () => noCellCheck());
+  if (S.phase === 'solve' && S.mode === 'cells' && S.vals.length > 1) {
+    add('다음 줄로 ↓', 'ghost', () => { nextRow(); refreshCells(); });
   } else if (S.phase === 'solution') {
     add(S.day.idx + 1 >= S.day.problems.length ? '결과 보기 →' : '다음 문제 →', 'primary', nextProblem);
   }
@@ -559,20 +571,69 @@ function buildKeypad() {
   }
 }
 
-function press(k) {
-  if (S.phase === 'solve') {
-    if (k === 'del') S.answer = S.answer.slice(0, -1);
-    else if (k === 'ok') { if (S.answer) submitAnswer(); return; }
-    else if (S.answer.length < 7) S.answer = (S.answer + k).replace(/^0+(?=\d)/, '');
-    renderAnswer();
+// ---------- 칸 입력 ----------
+// 줄의 첫 칸: 부분곱 줄은 밀어 쓰는 자리 다음부터
+const rowStart = (r) => S.board.model.rows[r].shift || 0;
+
+function selectCell(r, c) {
+  if (S.phase !== 'solve') return;
+  S.sel = { r, c };
+  refreshCells();
+}
+
+function nextRow() {
+  const R = S.vals.length;
+  const r = (S.sel.r + 1) % R;
+  S.sel = { r, c: rowStart(r) };
+}
+
+function refreshCells() {
+  S.board.updateEntry(S.sel);
+  renderAnswer();
+}
+
+function typeCell(k) {
+  const { r, c } = S.sel;
+  const W = S.board.model.W;
+  S.board.setMarks(S.board.ov.marks.filter((m) => !(m.r === r && m.c === c)));
+  if (k === 'del') {
+    if (S.vals[r][c] !== '') S.vals[r][c] = '';
+    else if (c > 0) { S.sel = { r, c: c - 1 }; S.vals[r][c - 1] = ''; }
+  } else {
+    S.vals[r][c] = k;
+    if (c < W - 1) S.sel = { r, c: c + 1 }; // 세로셈처럼 오른쪽에서 왼쪽으로. 줄 바꿈은 '다음 줄로'나 칸 누르기로
   }
+  S.day.cells[S.day.idx] = S.vals.map((row) => [...row]);
+  saveSoon();
+  refreshCells();
+}
+
+function moveSel(dr, dc) {
+  const R = S.vals.length, W = S.board.model.W;
+  S.sel = { r: Math.max(0, Math.min(R - 1, S.sel.r + dr)), c: Math.max(0, Math.min(W - 1, S.sel.c + dc)) };
+  refreshCells();
+}
+
+function press(k) {
+  if (S.phase !== 'solve') return;
+  if (S.mode === 'cells') {
+    if (k === 'ok') { if (hasAnyValue(S.vals)) submitCells(); return; }
+    typeCell(k);
+    return;
+  }
+  if (k === 'del') S.answer = S.answer.slice(0, -1);
+  else if (k === 'ok') { if (S.answer) submitAnswer(); return; }
+  else if (S.answer.length < 7) S.answer = (S.answer + k).replace(/^0+(?=\d)/, '');
+  renderAnswer();
 }
 
 function onKey(e) {
   if (!$('#screen-solve').hidden && $('#modal').hidden) {
+    const arrows = { ArrowLeft: [0, 1], ArrowRight: [0, -1], ArrowUp: [-1, 0], ArrowDown: [1, 0] };
     if (/^[0-9]$/.test(e.key)) press(e.key);
     else if (e.key === 'Backspace') press('del');
     else if (e.key === 'Enter') press('ok');
+    else if (arrows[e.key] && S.mode === 'cells' && S.phase === 'solve') moveSel(...arrows[e.key]);
     else return;
     e.preventDefault();
   } else if (!$('#screen-login').hidden) {
@@ -582,95 +643,67 @@ function onKey(e) {
   }
 }
 
+// ---------- 채점 ----------
+function solvedRight() {
+  const p = prob(), r = res();
+  r.status = r.attempts.length === 1 ? 'correct' : 'fixed';
+  saveNow();
+  recordProblem(S.day.idx);
+  if (p.review && p.fromKey) updateNote(p.fromKey, { resolved: true, resolvedDate: S.day.date }, true);
+  toast(r.status === 'correct' ? '정답! ⭕' : '고쳐서 맞혔어요! 👍');
+  setPhase('done');
+  setTimeout(nextProblem, 750);
+}
+
+/** 칸 입력 방식: 칸마다 정답과 비교해서 틀린 칸만 빨갛게 */
+function submitCells() {
+  const r = res(), i = S.day.idx;
+  const maxA = settings.all().maxAttempts;
+  S.day.cells[i] = S.vals.map((row) => [...row]);
+  const result = classify(S.board.model, S.vals);
+  r.attempts.push({ answer: lastRowAnswer(), at: Date.now() });
+  if (!result.wrong.length) { S.board.clearMarks(); solvedRight(); return; }
+  r.mistakes.push(result.type);
+  const n = r.attempts.length;
+  if (n >= maxA) { failProblem(); return; }
+  saveNow();
+  S.board.setMarks(result.wrong);
+  S.sel = result.cell || result.wrong[0];
+  refreshCells();
+  const m = MISTAKES[result.type];
+  let html = `빨간 칸이 틀렸어요 (${n}/${maxA}). <b>${m.msg}</b>`;
+  if (n >= 2) html += `<div class="hint">💡 힌트: ${result.hint}</div>`;
+  html += '<div class="muted small">빨간 칸을 누르고 고쳐서 다시 확인해요.</div>';
+  feedback(html, 'bad');
+}
+
+const PLACE = ['일', '십', '백', '천', '만', '십만', '백만', '천만'];
+
+/** 펜 방식: 답만 넣으므로 답의 자리별로 비교해서 틀린 자리를 알려 준다 */
 function submitAnswer() {
   const p = prob(), r = res();
   const maxA = settings.all().maxAttempts;
   r.attempts.push({ answer: S.answer, at: Date.now() });
   S.board.clearMarks();
-  S.board.setReadings(null);
-  if (Number(S.answer) === p.a * p.b) {
-    r.status = r.attempts.length === 1 ? 'correct' : 'fixed';
-    saveNow();
-    recordProblem(S.day.idx);
-    if (p.review && p.fromKey) updateNote(p.fromKey, { resolved: true, resolvedDate: S.day.date }, true);
-    toast(r.status === 'correct' ? '정답! ⭕' : '고쳐서 맞혔어요! 👍');
-    setPhase('done');
-    setTimeout(nextProblem, 750);
-    return;
-  }
+  if (Number(S.answer) === p.a * p.b) { solvedRight(); return; }
   const n = r.attempts.length;
+  const given = S.answer;
   S.answer = '';
   if (n >= maxA) { failProblem(); return; }
   saveNow();
-  if (!S.board.hasInkInGrid()) {
-    setPhase('solve');
-    feedback(`답이 틀렸어요 (${n}/${maxA}). <b>풀이를 칸에 써 주세요.</b> 그러면 어느 칸이 틀렸는지 알려 줄게요.`, 'warn');
-    return;
+  const model = S.board.model, last = model.rows.length - 1;
+  const want = String(p.a * p.b);
+  const wrong = [];
+  for (let c = 0; c < model.W; c++) {
+    const g = given[given.length - 1 - c] ?? '', w = want[want.length - 1 - c] ?? '';
+    if (g !== w) wrong.push({ r: last, c });
   }
-  enterCells(n, maxA);
-}
-
-// ---------- 2·3단계: 칸별 숫자 읽기(AI 또는 직접 입력) → 틀린 칸 표시 ----------
-function aiAvailable() {
-  return isRecognizerOn() && settings.all().aiEnabled && !store.isOcrBlocked(todayStr());
-}
-
-async function enterCells(n, maxA) {
-  S.lastWrong = { n, maxA };
-  if (!aiAvailable()) { noCellCheck(); return; }
-  const i = S.day.idx;
-  const token = (S.readToken = {});
-  setPhase('reading');
-  S.board.setLocked(true);
-  feedback(`답이 틀렸어요 (${n}/${maxA}). <b>AI가 풀이 칸을 읽고 있어요…</b> <span class="spinner"></span>`, 'warn');
-  try {
-    const vals = await recognizeBoard(S.board);
-    if (S.readToken !== token || S.day?.idx !== i) return; // 기다리는 동안 다른 데로 갔음
-    store.recordOcr({ date: todayStr(), ok: true });
-    markCells(vals);
-  } catch (err) {
-    if (S.readToken !== token || S.day?.idx !== i) return;
-    store.recordOcr({ date: todayStr(), ok: false });
-    if (err.code === 'limit') store.blockOcr(todayStr());
-    console.warn('AI 인식 실패', err.code, err.detail || '');
-    const why = RECOGNIZE_MESSAGES[err.code] || `${RECOGNIZE_MESSAGES.default} <span class="muted small">(${err.code})</span>`;
-    noCellCheck(why);
-  }
-}
-
-// AI 없이(꺼짐·실패) 틀렸을 때: 칸 표시 없이 다시 풀게 한다
-function noCellCheck(reason = '') {
-  const { n, maxA } = S.lastWrong;
-  S.readToken = null;
-  S.board.setLocked(false);
+  S.board.setMarks(wrong);
   setPhase('solve');
-  feedback(`${reason ? reason + ' ' : ''}답이 틀렸어요 (${n}/${maxA}). 풀이를 다시 확인하고 답을 넣어요.`, 'warn');
-}
-
-// AI가 읽은 칸을 정답과 비교해서 틀린 칸만 빨갛게 표시한다
-function markCells(vals) {
-  const i = S.day.idx, r = res();
-  S.board.setLocked(false);
-  S.day.cells[i] = vals.map((row) => [...row]);
-  const result = classify(S.board.model, vals);
-  S.board.setReadings(vals);
-  setPhase('solve');
-  if (!result.wrong.length && result.unknown.length) {
-    saveNow();
-    feedback('AI가 글씨를 다 읽지 못했어요. 풀이를 다시 확인하고 답을 넣어요.', 'warn');
-    return;
-  }
-  r.mistakes.push(result.type);
-  saveNow();
-  S.board.setMarks(result.wrong);
-  const n = r.attempts.length;
-  const m = MISTAKES[result.type];
-  let html = result.wrong.length
-    ? `빨간 칸이 틀렸어요. <b>${m.msg}</b>`
-    : `<b>${m.msg}</b>`;
-  if (n >= 2 && result.type !== 'transcribe') html += `<div class="hint">💡 힌트: ${result.hint}</div>`;
-  html += '<div class="muted small">고쳐 쓰고 답을 다시 넣어요.</div>';
-  feedback(html, result.wrong.length ? 'bad' : 'warn');
+  const names = wrong.map((x) => PLACE[x.c] + '의 자리').slice(0, 3).join(', ');
+  const more = model.rows.length > 1 ? '부분곱 줄부터 차례로 다시 확인해 봐요.' : '구구단과 받아올림을 다시 확인해 봐요.';
+  feedback(`답이 틀렸어요 (${n}/${maxA}). <b>${names}</b>${wrong.length > 3 ? ' 등' : ''}가 달라요. ${more}`
+    + '<div class="muted small">고쳐 쓰고 답을 다시 넣어요.</div>', 'bad');
 }
 
 function failProblem() {
@@ -685,7 +718,7 @@ function failProblem() {
     const note = {
       id: noteId(S.day.date, i), date: S.day.date, idx: i, a: p.a, b: p.b, type: p.type, key: p.key,
       answers: r.attempts.map((x) => x.answer), mistakes: r.mistakes,
-      strokes: S.day.strokes[i] || [], resolved: false, resolvedDate: null, reviews: 0,
+      strokes: S.day.strokes[i] || [], cells: S.day.cells[i] || null, resolved: false, resolvedDate: null, reviews: 0,
     };
     store.saveWrongNote(S.no, note);
     syncNote(note);
@@ -694,7 +727,9 @@ function failProblem() {
   saveNow();
   recordProblem(i);
   S.board.clearMarks();
-  S.board.setReadings(null);
+  // 학생이 넣은 숫자는 칸 귀퉁이에 작게, 정답 풀이는 크게
+  S.board.hideEntry();
+  S.board.setReadings(S.mode === 'cells' ? S.vals : null);
   S.board.showSolution(true);
   setPhase('solution');
   feedback(`정답은 <b>${(p.a * p.b).toLocaleString('ko-KR')}</b>이에요. 초록색 정답 풀이를 보고 다음 문제로 가요. (${where})`, 'info');
@@ -780,21 +815,26 @@ function showResult() {
 
 function openReview(i) {
   const d = S.day, p = d.problems[i], r = d.results[i];
-  openBoardModal(p, d.strokes[i] || []);
+  openBoardModal(p, d.strokes[i] || [], d.cells?.[i] || null);
   const label = { correct: '처음에 맞힘', fixed: '고쳐서 맞힘', failed: '오답 노트로' }[r.status] || '';
   $('#modal-info').textContent = `${label}${r.attempts.length ? ` · 입력한 답: ${r.attempts.map((x) => x.answer).join(', ')}` : ''}`;
   $('#modal-title').textContent = `${i + 1}번  ${p.a} × ${p.b} = ${(p.a * p.b).toLocaleString('ko-KR')}`;
 }
 
-function openBoardModal(p, strokes) {
+function openBoardModal(p, strokes, cells = null) {
   $('#modal').hidden = false;
   $('#modal-title').textContent = `${p.a} × ${p.b} = ${(p.a * p.b).toLocaleString('ko-KR')}`;
   $('#modal-info').textContent = '';
   const board = new Board($('#modal-board'), p, { strokes, readOnly: true, maxUnit: 70 });
+  if (cells) board.showEntry(cells, null, null);
   const solBtn = $('#modal-sol');
   solBtn.textContent = '정답 풀이 한 줄씩 보기';
   solBtn.onclick = () => {
-    if (solBtn.dataset.done) { board.hideSolution(); delete solBtn.dataset.done; solBtn.textContent = '정답 풀이 한 줄씩 보기'; return; }
+    if (solBtn.dataset.done) {
+      board.hideSolution(); board.setReadings(null); if (cells) board.showEntry(cells, null, null);
+      delete solBtn.dataset.done; solBtn.textContent = '정답 풀이 한 줄씩 보기'; return;
+    }
+    if (cells && board.ov.entry) { board.hideEntry(); board.setReadings(cells); }
     const more = board.stepSolution();
     solBtn.textContent = more ? '다음 줄 보기' : '정답 풀이 숨기기';
     if (!more) solBtn.dataset.done = '1';
@@ -809,7 +849,7 @@ function tick() {
   const dt = Math.min(now - (S.lastTick || now), 5000);
   S.lastTick = now;
   if (!S.day || S.day.finished || $('#screen-solve').hidden || document.hidden) return;
-  if (!['solve', 'reading', 'solution'].includes(S.phase)) return;
+  if (!['solve', 'solution'].includes(S.phase)) return;
   S.day.elapsedMs += dt;
   res().ms += dt;
   updateTop();

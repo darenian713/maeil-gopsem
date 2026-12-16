@@ -95,7 +95,8 @@ export const store = {
   setLastStudent: (no) => set('lastStudent', no),
 };
 
-const DEFAULT_SETTINGS = { counts: DEFAULT_COUNTS, maxAttempts: 3, penOnly: true, aiEnabled: true };
+// inputMode: 'cells' = 칸에 키패드로 숫자 채우기(틀린 칸 표시), 'pen' = 펜으로 쓰고 답만 넣기(틀린 자리 표시)
+const DEFAULT_SETTINGS = { counts: DEFAULT_COUNTS, maxAttempts: 3, penOnly: true, inputMode: 'cells' };
 // 교사가 정한 설정(로그인할 때 서버에서 받음). 탭에서 바꾼 값(펜 전용 모드)이 그보다 우선
 const serverSettings = (no = store.getSession()?.no) => (no != null && store.getProfile(no)?.settings) || {};
 export const settings = {

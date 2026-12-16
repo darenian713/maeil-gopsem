@@ -84,13 +84,13 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
   background: rgba(46,157,91,.1); border-radius: 4px; animation: pop .35s ease-out;
 }
 @keyframes pop { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
-.entry-cell {
-  position: absolute; pointer-events: auto; border: 2px dashed #7a5bd1; border-radius: 6px;
-  background: rgba(122,91,209,.06); padding: 0; display: flex; justify-content: flex-end; align-items: flex-start;
+.type-cell {
+  position: absolute; pointer-events: auto; border: 0; border-radius: 4px; background: transparent; padding: 0;
+  display: grid; place-items: center; color: #14213d; font-weight: 600; font-family: inherit; line-height: 1;
+  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
-.entry-cell.selected { border: 4px solid #7a5bd1; background: rgba(122,91,209,.16); }
-.entry-val { color: #5a3cc0; font-weight: 800; padding: 1px 5px; background: rgba(255,255,255,.85); border-radius: 0 4px 0 6px; min-width: 1px; }
-.entry-val:empty { display: none; }
+.type-cell.selected { box-shadow: inset 0 0 0 4px #3d6fd8; background: rgba(61,111,216,.10); }
+.type-cell.static { pointer-events: none; }
 
 .feedback {
   min-height: 3.2em; padding: 10px 14px; border-radius: 12px; background: #fff; font-size: 1.08rem; line-height: 1.45;
