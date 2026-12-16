@@ -16,6 +16,8 @@
  *   GEMINI_API_KEY        (3단계 필수) Google AI Studio에서 만든 키
  *   GEMINI_MODEL          (선택) 기본 gemini-3-flash-preview
  *   GEMINI_FALLBACK_MODEL (선택) 기본 gemini-3.1-flash-lite. 'none'이면 쓰지 않음
+ *   GEMINI_THINKING       (선택) 생각 수준. 기본 minimal (숫자 읽기는 생각이 거의 필요 없고, 생각하면 느려진다)
+ *                         'none'이면 생각 설정을 보내지 않음 (모델 기본값)
  *   DAILY_LIMIT           (선택) 하루 최대 인식 횟수. 기본 150
  *   APP_TOKEN             (선택) 로그인 없이 인식을 부를 때 쓰는 값 (인식 시험 등)
  *   SHEET_ID              (선택) 시트에서 만든 프로젝트가 아닐 때만
@@ -26,6 +28,7 @@
 const DEFAULTS = {
   GEMINI_MODEL: 'gemini-3-flash-preview',
   GEMINI_FALLBACK_MODEL: 'gemini-3.1-flash-lite',
+  GEMINI_THINKING: 'minimal',
   DAILY_LIMIT: '150',
 };
 const MAX_IMAGE_CHARS = 400000; // base64 약 300KB
@@ -384,9 +387,11 @@ function normalizeGrid_(grid, rows, cols) {
   return out;
 }
 
-function callGemini_(model, key, req, useSchema) {
+function callGemini_(model, key, req, useSchema, useThinking) {
   const generationConfig = { temperature: 0, responseMimeType: 'application/json' };
   if (useSchema) generationConfig.responseJsonSchema = responseSchema_(req.rows, req.cols);
+  const thinking = prop_('GEMINI_THINKING');
+  if (useThinking && thinking && thinking !== 'none') generationConfig.thinkingConfig = { thinkingLevel: thinking };
   const body = {
     contents: [{ role: 'user', parts: [
       { text: buildPrompt_(req.rows, req.cols) },
@@ -423,10 +428,12 @@ function recognize_(req) {
   let last = null;
   for (let i = 0; i < models.length; i++) {
     try {
-      let r = callGemini_(models[i], key, clean, true);
-      // 스키마 형식을 모르는 모델이면 스키마 없이 한 번 더
-      if (!r.ok && r.code === 400) r = callGemini_(models[i], key, clean, false);
-      if (r.ok) return { ok: true, rows: r.rows, model: models[i] };
+      const t0 = Date.now();
+      let r = callGemini_(models[i], key, clean, true, true);
+      // 생각 수준이나 스키마 형식을 모르는 모델이면 하나씩 빼고 다시
+      if (!r.ok && r.code === 400) r = callGemini_(models[i], key, clean, true, false);
+      if (!r.ok && r.code === 400) r = callGemini_(models[i], key, clean, false, false);
+      if (r.ok) return { ok: true, rows: r.rows, model: models[i], ms: Date.now() - t0 };
       last = r;
     } catch (err) {
       last = { ok: false, detail: String(err).slice(0, 300) };

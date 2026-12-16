@@ -9,7 +9,10 @@ const req = { action: 'recognize', rows: 1, cols: 4, image: 'AAAA' }; // 학생 
 test('정상 인식, 키는 헤더로만, 학생 정보 없음', () => {
   const { post, calls } = load({ props: { GEMINI_API_KEY: 'k' }, responses: [gem([['', '2', 'A', '7']])] });
   const r = post(req);
+  assert.equal(typeof r.ms, 'number');
+  delete r.ms;
   assert.deepEqual(r, { ok: true, rows: [['', '2', '?', '7']], model: 'gemini-3-flash-preview' });
+  assert.deepEqual(calls[0].body.generationConfig.thinkingConfig, { thinkingLevel: 'minimal' });
   assert.equal(calls[0].headers['x-goog-api-key'], 'k');
   assert.ok(!calls[0].url.includes('k='));
   assert.ok(calls[0].body.generationConfig.responseJsonSchema);
@@ -22,10 +25,18 @@ test('첫 모델 실패 → 보조 모델', () => {
   assert.equal(calls.length, 2);
 });
 
-test('400이면 스키마 없이 다시', () => {
-  const { post, calls } = load({ props: { GEMINI_API_KEY: 'k' }, responses: [{ code: 400, body: 'bad' }, gem([['1', '2', '3', '4']])] });
+test('400이면 생각 설정, 그다음 스키마를 빼고 다시', () => {
+  const { post, calls } = load({ props: { GEMINI_API_KEY: 'k' }, responses: [{ code: 400, body: 'bad' }, { code: 400, body: 'bad' }, gem([['1', '2', '3', '4']])] });
   assert.equal(post(req).ok, true);
-  assert.equal(calls[1].body.generationConfig.responseJsonSchema, undefined);
+  assert.equal(calls[1].body.generationConfig.thinkingConfig, undefined);
+  assert.ok(calls[1].body.generationConfig.responseJsonSchema);
+  assert.equal(calls[2].body.generationConfig.responseJsonSchema, undefined);
+});
+
+test('GEMINI_THINKING=none이면 생각 설정을 보내지 않음', () => {
+  const { post, calls } = load({ props: { GEMINI_API_KEY: 'k', GEMINI_THINKING: 'none' }, responses: [gem([['1', '2', '3', '4']])] });
+  assert.equal(post(req).ok, true);
+  assert.equal(calls[0].body.generationConfig.thinkingConfig, undefined);
 });
 
 test('하루 한도, 토큰, 잘못된 입력, 429', () => {
