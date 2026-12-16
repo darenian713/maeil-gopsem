@@ -1,13 +1,18 @@
-// 화면 흐름: 첫 화면 → 풀이(펜 + 키패드) → 결과
+// 화면 흐름: 로그인 → 첫 화면(연속 기록·달력) → 풀이(펜 + 키패드) → 결과
 import { generateDay, TYPE_INFO } from './problems.js';
 import { classify, emptyValues, MISTAKES } from './grid.js';
 import { Board } from './board.js';
 import { store, settings, todayStr } from './storage.js';
 import { recognizeBoard, isRecognizerOn, diffReadings, RECOGNIZE_MESSAGES } from './recognizer.js';
+import { api, isServerOn } from './api.js';
+import { outbox } from './sync.js';
+import { encodeForSheet } from './strokes.js';
+import { calcStreak, isSchoolDay, monthGrid } from './calendar.js';
+import { CONFIG } from './config.js';
 
 const $ = (s) => document.querySelector(s);
 const S = {
-  no: null, day: null, board: null,
+  no: null, session: null, day: null, board: null, pinNo: null, pin: '', calMonth: null,
   phase: 'idle', // solve | reading | cells | solution | done
   source: 'manual', aiVals: null,
   answer: '', sel: null, vals: null, lastTick: 0, saveTimer: null,
@@ -22,9 +27,10 @@ const res = () => S.day.results[S.day.idx];
 
 function show(id) {
   for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
-  const inDay = id !== 'screen-start';
+  const inDay = id === 'screen-solve' || id === 'screen-result';
   $('#top-info').hidden = !inDay;
   $('#btn-home').hidden = !inDay;
+  renderSync();
 }
 
 function saveSoon() {
@@ -49,42 +55,259 @@ function feedback(html, kind = '') {
   f.innerHTML = html;
 }
 
+const dateLabel = (d = new Date()) => `${d.getMonth() + 1}월 ${d.getDate()}일 ${'일월화수목금토'[d.getDay()]}요일`;
+
+// ---------- 로그인 ----------
+const LOGIN_ERRORS = {
+  wrong: '비밀번호가 틀렸어요.',
+  locked: '여러 번 틀려서 10분 동안 잠겼어요. 선생님께 말씀드려요.',
+  offline: '인터넷이 연결되어 있지 않아요.',
+  timeout: '서버가 대답하지 않아요. 잠시 뒤에 다시 해 봐요.',
+};
+
+function showLogin(msg = '') {
+  resetSolve();
+  show('screen-login');
+  $('#login-date').textContent = dateLabel();
+  $('#login-msg').textContent = msg;
+  $('#login-pick').hidden = false;
+  $('#login-pin').hidden = true;
+  $('#login-mode').textContent = isServerOn() ? '' : '서버 연결 전이라 비밀번호 없이 이 탭에만 저장해요.';
+  renderNumberChoices();
+}
+
+async function renderNumberChoices() {
+  const grid = $('#no-grid');
+  const draw = (list) => {
+    grid.innerHTML = '';
+    $('#no-input-wrap').hidden = !!list.length;
+    for (const no of list) {
+      const b = document.createElement('button');
+      b.className = 'no-btn' + (no === store.lastStudent() ? ' last' : '');
+      b.textContent = no;
+      b.addEventListener('click', () => pickNumber(no));
+      grid.append(b);
+    }
+  };
+  if (!isServerOn()) { draw([]); const last = store.lastStudent(); if (last) $('#student-no').value = last; return; }
+  const cached = JSON.parse(localStorage.getItem('mg:students') || '[]');
+  draw(cached);
+  try {
+    const { students } = await api('students');
+    localStorage.setItem('mg:students', JSON.stringify(students));
+    if ($('#login-pick').hidden === false) draw(students);
+    if (!students.length) $('#login-msg').textContent = '선생님이 아직 학생 명단을 넣지 않았어요.';
+  } catch (err) {
+    if (!cached.length) { draw([]); $('#login-msg').textContent = LOGIN_ERRORS[err.code] || '서버에 연결하지 못했어요.'; }
+  }
+}
+
+function pickNumber(no) {
+  if (!no || no < 1) { $('#login-msg').textContent = '번호를 넣어 주세요.'; return; }
+  if (!isServerOn()) { loginDone({ no, local: true }, null); return; }
+  S.pinNo = no;
+  S.pin = '';
+  $('#pin-no').textContent = no;
+  $('#login-pick').hidden = true;
+  $('#login-pin').hidden = false;
+  $('#login-msg').textContent = '';
+  renderPin();
+}
+
+function renderPin() {
+  [...$('#pin-dots').children].forEach((dot, i) => dot.classList.toggle('on', i < S.pin.length));
+}
+
+function buildPinPad() {
+  const pad = $('#pin-pad');
+  for (const k of ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', '']) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'key' + (k === 'del' ? ' fn' : '');
+    b.textContent = k === 'del' ? '지우기' : k;
+    if (!k) b.style.visibility = 'hidden';
+    else b.addEventListener('click', () => pinPress(k));
+    pad.append(b);
+  }
+}
+
+async function pinPress(k) {
+  if (S.loggingIn) return;
+  if (k === 'del') S.pin = S.pin.slice(0, -1);
+  else if (S.pin.length < 4) S.pin += k;
+  renderPin();
+  if (S.pin.length < 4) return;
+  S.loggingIn = true;
+  $('#login-msg').textContent = '확인하고 있어요…';
+  try {
+    const res = await api('login', { no: S.pinNo, pw: S.pin });
+    loginDone({ no: res.profile.no, name: res.profile.name, token: res.token }, res.profile);
+  } catch (err) {
+    S.pin = '';
+    renderPin();
+    let msg = LOGIN_ERRORS[err.code] || '로그인하지 못했어요.';
+    if (err.code === 'wrong' && err.detail?.left != null) msg += ` (${err.detail.left}번 더 틀리면 잠겨요)`;
+    $('#login-msg').textContent = msg;
+  } finally {
+    S.loggingIn = false;
+  }
+}
+
+function loginDone(session, profile) {
+  store.setSession(session);
+  store.setLastStudent(session.no);
+  if (profile) store.saveProfile(session.no, profile);
+  if (session.token) outbox.retoken(session.no, session.token);
+  showHome();
+}
+
+function logout() {
+  saveNow();
+  store.clearSession();
+  S.session = null;
+  showLogin(outbox.count() ? '아직 보내지 못한 기록은 연결되면 자동으로 보내요.' : '');
+}
+
+// 자동 로그인한 뒤 서버에서 최신 기록·쉬는 날을 받아 온다
+async function refreshProfile() {
+  const sess = S.session;
+  if (!sess?.token) return;
+  try {
+    const { profile } = await api('me', { session: sess.token });
+    if (S.session !== sess) return;
+    store.saveProfile(sess.no, profile);
+    if (!$('#screen-home').hidden) renderHome();
+  } catch (err) {
+    if (err.code === 'unauthorized') {
+      store.clearSession();
+      S.session = null;
+      showLogin('비밀번호가 바뀌었어요. 다시 로그인해 주세요.');
+    }
+  }
+}
+
+// ---------- 기록 모으기 (탭 기록 + 서버 기록) ----------
+function summaries(no) {
+  const out = {};
+  for (const h of store.getProfile(no)?.history || []) if (h.done) out[h.date] = h;
+  for (const [d, s] of Object.entries(store.getSummaries(no))) out[d] = s;
+  return out;
+}
+const holidays = (no) => new Set(store.getProfile(no)?.holidays || []);
+const streakOf = (no) => calcStreak(new Set(Object.keys(summaries(no))), holidays(no), todayStr());
+
 // ---------- 첫 화면 ----------
-function showStart() {
+function showHome() {
+  resetSolve();
+  S.session = store.getSession();
+  if (!S.session) { showLogin(); return; }
+  S.no = S.session.no;
+  S.calMonth = null;
+  show('screen-home');
+  renderHome();
+  refreshProfile();
+  outbox.flush();
+}
+
+function renderHome() {
+  const no = S.no;
+  $('#home-hello').textContent = S.session.name ? `${S.session.name}, 안녕하세요!` : `${no}번, 안녕하세요!`;
+  const n = streakOf(no);
+  $('#home-streak').innerHTML = n
+    ? `🔥 연속 <b>${n}</b>일째 했어요!`
+    : '오늘 시작해서 연속 기록을 만들어요!';
+  const today = todayStr();
+  $('#home-date').textContent = dateLabel() + (isSchoolDay(today, holidays(no)) ? '' : ' · 오늘은 쉬는 날이에요');
+  const day = store.getDay(no, today);
+  const btn = $('#btn-start');
+  if (day?.finished) { $('#start-msg').textContent = '오늘 문제를 다 풀었어요!'; btn.textContent = '오늘 결과 보기'; }
+  else if (day) { $('#start-msg').textContent = `${day.idx + 1}번 문제부터 이어서 풀어요.`; btn.textContent = '이어서 풀기'; }
+  else { $('#start-msg').textContent = ''; btn.textContent = '시작하기'; }
+  renderCalendar();
+  renderSync();
+}
+
+function stampImg(perfect, cls = 'stamp') {
+  const img = document.createElement('img');
+  img.className = cls;
+  img.alt = perfect ? '만점 도장' : '도장';
+  img.src = perfect ? CONFIG.STAMP_PERFECT_IMG : CONFIG.STAMP_IMG;
+  img.onerror = () => { const s = document.createElement('span'); s.className = cls + ' emoji'; s.textContent = perfect ? '🌟' : '🦉'; img.replaceWith(s); };
+  return img;
+}
+
+function renderCalendar() {
+  const now = new Date();
+  S.calMonth ||= { y: now.getFullYear(), m: now.getMonth() };
+  const { y, m } = S.calMonth;
+  $('#cal-title').textContent = `${y}년 ${m + 1}월`;
+  const sums = summaries(S.no), hol = holidays(S.no), today = todayStr();
+  const cal = $('#cal');
+  cal.innerHTML = '';
+  for (const w of '일월화수목금토') {
+    const h = document.createElement('div');
+    h.className = 'cal-dow';
+    h.textContent = w;
+    cal.append(h);
+  }
+  for (const date of monthGrid(y, m)) {
+    const c = document.createElement('div');
+    c.className = 'cal-day';
+    if (date) {
+      const sm = sums[date];
+      if (!isSchoolDay(date, hol)) c.classList.add('off');
+      if (date === today) c.classList.add('today');
+      const num = document.createElement('span');
+      num.className = 'cal-num';
+      num.textContent = Number(date.slice(8));
+      c.append(num);
+      if (sm) {
+        c.append(stampImg(sm.score === sm.total));
+        c.title = `${sm.score} / ${sm.total}`;
+      }
+    }
+    cal.append(c);
+  }
+  for (const img of document.querySelectorAll('img[data-stamp]')) {
+    img.src = img.dataset.stamp === 'perfect' ? CONFIG.STAMP_PERFECT_IMG : CONFIG.STAMP_IMG;
+  }
+}
+
+function moveMonth(d) {
+  const { y, m } = S.calMonth;
+  const t = new Date(y, m + d, 1);
+  S.calMonth = { y: t.getFullYear(), m: t.getMonth() };
+  renderCalendar();
+}
+
+function renderSync() {
+  if (!isServerOn() || !S.session?.token) { $('#top-sync').hidden = true; $('#home-sync').textContent = S.session?.local ? '이 탭에만 저장 중' : ''; return; }
+  const n = outbox.count();
+  const text = n ? `⏳ 보낼 기록 ${n}개` : '☁️ 저장됨';
+  $('#top-sync').hidden = false;
+  $('#top-sync').textContent = text;
+  $('#top-sync').classList.toggle('pending', !!n);
+  $('#home-sync').textContent = n
+    ? `보낼 기록 ${n}개 (연결되면 자동으로 보내요)`
+    : '기록이 모두 저장되었어요';
+}
+
+function resetSolve() {
   S.phase = 'idle';
   S.readToken = null;
   S.board?.destroy();
   S.board = null;
   S.day = null;
-  show('screen-start');
-  const d = new Date();
-  $('#start-date').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 ${'일월화수목금토'[d.getDay()]}요일`;
-  const last = store.lastStudent();
-  if (last) $('#student-no').value = last;
-  updateStartMsg();
-}
-
-function updateStartMsg() {
-  const no = parseInt($('#student-no').value, 10);
-  const btn = $('#btn-start');
-  if (!no) { $('#start-msg').textContent = ''; btn.textContent = '시작하기'; return; }
-  const day = store.getDay(no, todayStr());
-  if (day?.finished) { $('#start-msg').textContent = '오늘 문제를 다 풀었어요!'; btn.textContent = '오늘 결과 보기'; }
-  else if (day) { $('#start-msg').textContent = `${day.idx + 1}번 문제부터 이어서 풀어요.`; btn.textContent = '이어서 풀기'; }
-  else { $('#start-msg').textContent = ''; btn.textContent = '시작하기'; }
 }
 
 function start() {
-  const no = parseInt($('#student-no').value, 10);
-  if (!no || no < 1) { $('#start-msg').textContent = '번호를 넣어 주세요.'; return; }
-  store.setLastStudent(no);
-  S.no = no;
+  const no = S.no;
   const date = todayStr();
   let day = store.getDay(no, date);
   if (!day) {
-    const problems = generateDay({
-      date, studentNo: no, counts: settings.countsFor(no), recentKeys: store.recentKeys(no, date, 7),
-    });
+    const recent = store.recentKeys(no, date, 7);
+    for (const k of store.getProfile(no)?.recentKeys || []) recent.add(k);
+    const problems = generateDay({ date, studentNo: no, counts: settings.countsFor(no), recentKeys: recent });
     day = {
       date, studentNo: no, problems, idx: 0, elapsedMs: 0, finished: false,
       results: problems.map(() => ({ status: null, attempts: [], mistakes: [], ms: 0 })),
@@ -94,9 +317,22 @@ function start() {
     store.saveDay(day);
   }
   S.day = day;
-  $('#top-student').textContent = `${no}번`;
+  $('#top-student').textContent = S.session.name || `${no}번`;
   if (day.finished) showResult();
   else { show('screen-solve'); showProblem(); }
+}
+
+// ---------- 서버로 보낼 기록 ----------
+function recordProblem(i) {
+  const d = S.day, p = d.problems[i], r = d.results[i];
+  outbox.add(S.session, {
+    kind: 'problem', date: d.date, idx: i, a: p.a, b: p.b, type: p.type, review: !!p.review,
+    answers: r.attempts.map((x) => x.answer), status: r.status, mistakes: r.mistakes, ms: r.ms,
+  });
+  // 손글씨는 틀린 적이 있는 문제만, 펜 획 좌표를 압축해서
+  if (r.status !== 'correct') {
+    outbox.add(S.session, { kind: 'strokes', date: d.date, idx: i, a: p.a, b: p.b, data: encodeForSheet(d.strokes[i] || []) });
+  }
 }
 
 // ---------- 풀이 화면 ----------
@@ -210,7 +446,11 @@ function onKey(e) {
     else if (e.key === 'Enter') press('ok');
     else return;
     e.preventDefault();
-  } else if (!$('#screen-start').hidden && e.key === 'Enter') start();
+  } else if (!$('#screen-login').hidden) {
+    if (!$('#login-pin').hidden && /^[0-9]$/.test(e.key)) pinPress(e.key);
+    else if (!$('#login-pin').hidden && e.key === 'Backspace') pinPress('del');
+    else if (!$('#no-input-wrap').hidden && e.key === 'Enter') pickNumber(parseInt($('#student-no').value, 10));
+  }
 }
 
 function submitAnswer() {
@@ -222,6 +462,7 @@ function submitAnswer() {
   if (Number(S.answer) === p.a * p.b) {
     r.status = r.attempts.length === 1 ? 'correct' : 'fixed';
     saveNow();
+    recordProblem(S.day.idx);
     toast(r.status === 'correct' ? '정답! ⭕' : '고쳐서 맞혔어요! 👍');
     setPhase('done');
     setTimeout(nextProblem, 750);
@@ -354,6 +595,7 @@ function failProblem() {
     strokes: S.day.strokes[i] || [], resolved: false,
   });
   saveNow();
+  recordProblem(i);
   S.board.clearMarks();
   S.board.setReadings(null);
   S.board.showSolution(true);
@@ -373,15 +615,17 @@ function finishDay() {
   const d = S.day;
   d.finished = true;
   const score = d.results.filter((r) => r.status === 'correct').length;
-  const prevBest = Object.values(store.getSummaries(S.no))
+  const prevBest = Object.values(summaries(S.no))
     .filter((s) => s.date !== d.date).reduce((m, s) => Math.min(m, s.ms), Infinity);
   d.newRecord = prevBest !== Infinity && d.elapsedMs < prevBest;
-  store.saveSummary(S.no, d.date, {
+  const summary = {
     date: d.date, score, total: d.problems.length, ms: d.elapsedMs,
     fixed: d.results.filter((r) => r.status === 'fixed').length,
     failed: d.results.filter((r) => r.status === 'failed').length,
-  });
+  };
+  store.saveSummary(S.no, d.date, summary);
   saveNow();
+  outbox.add(S.session, { kind: 'day', ...summary });
   showResult();
 }
 
@@ -400,9 +644,16 @@ function showResult() {
   $('#res-fixed').textContent = count('fixed');
   $('#res-failed').textContent = count('failed');
   $('#res-time').textContent = fmtTime(d.elapsedMs);
-  const best = Object.values(store.getSummaries(S.no)).reduce((m, s) => Math.min(m, s.ms), Infinity);
+  const best = Object.values(summaries(S.no)).reduce((m, s) => Math.min(m, s.ms), Infinity);
   $('#res-best').textContent = best === Infinity ? '-' : fmtTime(best);
   $('#res-record').hidden = !d.newRecord;
+  const rs = $('#res-streak');
+  rs.innerHTML = '';
+  rs.append(stampImg(count('correct') === d.problems.length, 'stamp-big'));
+  const t = document.createElement('div');
+  const n = streakOf(S.no);
+  t.innerHTML = `<b>달력에 도장을 찍었어요!</b><br>${n ? `🔥 연속 ${n}일째 했어요!` : ''}`;
+  rs.append(t);
 
   const tally = {};
   d.results.forEach((r) => r.mistakes.forEach((m) => { tally[m] = (tally[m] || 0) + 1; }));
@@ -480,16 +731,22 @@ function bindTools() {
 
 function init() {
   buildKeypad();
+  buildPinPad();
   bindTools();
   $('#btn-start').addEventListener('click', start);
-  $('#student-no').addEventListener('input', updateStartMsg);
-  $('#btn-home').addEventListener('click', () => { saveNow(); showStart(); });
-  $('#btn-result-home').addEventListener('click', showStart);
+  $('#btn-no-ok').addEventListener('click', () => pickNumber(parseInt($('#student-no').value, 10)));
+  $('#btn-pin-back').addEventListener('click', () => showLogin());
+  $('#btn-logout').addEventListener('click', logout);
+  $('#cal-prev').addEventListener('click', () => moveMonth(-1));
+  $('#cal-next').addEventListener('click', () => moveMonth(1));
+  $('#btn-home').addEventListener('click', () => { saveNow(); showHome(); });
+  $('#btn-result-home').addEventListener('click', showHome);
+  outbox.onChange(renderSync);
   window.addEventListener('keydown', onKey);
   window.addEventListener('resize', () => S.board?.fit());
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
   setInterval(tick, 1000);
-  showStart();
+  showHome();
 }
 
 init();

@@ -181,3 +181,52 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
   animation: spin .8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* 4단계: 로그인 */
+#screen-login { display: grid; place-items: center; padding: 24px; overflow: auto; }
+.login-card { width: min(560px, 100%); text-align: center; }
+.login-card h1 { margin: 0 0 4px; }
+.login-card h2 { font-size: 1.15rem; margin: 20px 0 12px; }
+.no-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
+.no-btn {
+  border: 2px solid var(--line); background: #fff; border-radius: 14px; font-size: 1.6rem; font-weight: 800;
+  padding: 12px 0; box-shadow: 0 2px 0 #cfd8e3;
+}
+.no-btn.last { border-color: var(--primary); color: var(--primary); }
+.no-btn:active { transform: translateY(2px); box-shadow: none; }
+.pin-dots { display: flex; justify-content: center; gap: 16px; margin: 6px 0 16px; }
+.pin-dots i { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--primary); }
+.pin-dots i.on { background: var(--primary); }
+.pin-pad { max-width: 320px; margin: 0 auto 12px; }
+.login-msg { min-height: 1.4em; font-weight: 700; color: var(--bad); }
+
+/* 첫 화면 */
+#screen-home { overflow: auto; padding: 20px; }
+.home-wrap { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.3fr); gap: 16px; max-width: 1000px; margin: 0 auto; align-items: start; }
+.home-card { text-align: center; display: flex; flex-direction: column; gap: 10px; }
+.hello { font-size: 1.5rem; font-weight: 800; margin: 0; }
+.streak { font-size: 1.35rem; background: #fff3e0; color: #8a4b00; border-radius: 14px; padding: 14px; }
+.streak b { font-size: 2rem; }
+.home-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; gap: 8px; }
+.cal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 1.15rem; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-dow { text-align: center; font-size: .85rem; color: var(--muted); font-weight: 700; }
+.cal-dow:first-child { color: var(--bad); }
+.cal-day { aspect-ratio: 1; border-radius: 10px; background: var(--bg); position: relative; display: grid; place-items: center; }
+.cal-day.off { background: #f3f4f6; color: #a8b0bc; }
+.cal-day.today { outline: 3px solid var(--primary); }
+.cal-num { position: absolute; top: 3px; left: 6px; font-size: .8rem; font-weight: 700; }
+.cal-day .stamp { width: 74%; height: 74%; object-fit: contain; transform: rotate(-12deg); }
+.stamp.emoji { font-size: 1.6rem; display: grid; place-items: center; }
+.cal-legend { display: flex; gap: 14px; margin-top: 8px; align-items: center; }
+.cal-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.stamp-sm { width: 20px; height: 20px; }
+.dot.off { display: inline-block; width: 14px; height: 14px; border-radius: 4px; background: #e3e6ea; }
+.sync-state.pending { background: #ffe9c2; color: #7a4a05; }
+
+/* 결과 화면 도장 */
+.res-streak { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 10px 0; font-size: 1.15rem; text-align: left; }
+.stamp-big { width: 84px; height: 84px; transform: rotate(-12deg); animation: pop .4s ease-out; }
+.stamp-big.emoji { font-size: 3.5rem; }
+
+@media (max-width: 760px) { .home-wrap { grid-template-columns: 1fr; } }

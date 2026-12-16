@@ -71,6 +71,14 @@ export const store = {
   isOcrBlocked: (date) => get('ocrBlocked') === date,
   blockOcr: (date) => set('ocrBlocked', date),
 
+  // 4단계: 로그인 상태 (같은 탭에서는 자동 로그인)
+  getSession: () => get('session'),
+  setSession: (sess) => set('session', sess),
+  clearSession: () => localStorage.removeItem(P + 'session'),
+  // 서버에서 받은 지난 기록·쉬는 날 (연결이 끊겨도 첫 화면을 그릴 수 있게)
+  getProfile: (no) => get(`profile:${no}`),
+  saveProfile: (no, profile) => set(`profile:${no}`, { ...profile, savedAt: Date.now() }),
+
   lastStudent: () => get('lastStudent'),
   setLastStudent: (no) => set('lastStudent', no),
 };

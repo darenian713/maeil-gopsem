@@ -1,6 +1,7 @@
 // 3단계: 격자 손글씨를 이미지로 만들어 Apps Script(→ Gemini)로 보내고 칸별 숫자를 받는다.
 // 보내는 것은 격자 이미지와 줄·칸 수뿐이다. 이름·번호·문제 숫자는 보내지 않는다.
 import { CONFIG } from './config.js';
+import { store } from './storage.js';
 
 export class RecognizeError extends Error {
   constructor(code, detail) { super(code); this.code = code; this.detail = detail; }
@@ -90,7 +91,7 @@ export async function recognizeBoard(board, { fetchImpl = fetch } = {}) {
       method: 'POST',
       // text/plain이면 Apps Script에 CORS 사전 요청 없이 보낼 수 있다
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'recognize', token: CONFIG.APP_TOKEN, rows: img.rows, cols: img.cols, image: img.base64 }),
+      body: JSON.stringify({ action: 'recognize', token: CONFIG.APP_TOKEN, session: store.getSession()?.token, rows: img.rows, cols: img.cols, image: img.base64 }),
       signal: ctrl.signal,
     });
     data = await res.json();

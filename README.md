@@ -24,7 +24,7 @@ npm test
 - [x] 1단계 – 풀이와 채점: 문제 만들기, 칸 격자와 펜 입력, 키패드 정답 입력, 결과 화면 (탭에만 저장)
 - [x] 2단계 – 틀린 칸 표시(AI 없이): 칸별 숫자를 키패드로 넣으면 틀린 칸과 실수 유형, 힌트 표시
 - [x] 3단계 – 손글씨 인식 (Apps Script + Gemini) → 설정 방법: [docs/3단계-설정.md](docs/3단계-설정.md)
-- [ ] 4단계 – 기록과 로그인
+- [x] 4단계 – 기록과 로그인 → 설정 방법: [docs/4단계-설정.md](docs/4단계-설정.md)
 - [ ] 5단계 – 학습 기능
 - [ ] 6단계 – 교사 대시보드와 설정
 - [ ] 7단계 – 시범 사용
@@ -40,6 +40,11 @@ npm test
 | `js/storage.js` | 탭 저장소(localStorage), 설정 기본값 |
 | `js/config.js` | Apps Script 웹앱 주소 (API 키는 넣지 않음) |
 | `js/recognizer.js` | AI용 격자 이미지 만들기, 인식 요청, 결과 변환 |
+| `js/api.js` | Apps Script 웹앱 호출 |
+| `js/sync.js` | 보낼 기록 상자 (끊기면 쌓았다가 다시 보냄) |
+| `js/strokes.js` | 펜 획 좌표 압축 |
+| `js/calendar.js` | 학교 가는 날, 연속 학습 일수, 달력 |
+| `img/` | 달력 도장 그림 (부캉이로 바꿀 자리) |
 | `js/app.js` | 화면 흐름 |
 | `ocr-test.html`, `js/ocr-test.js` | 학생 글씨로 인식 정확도 시험 |
-| `apps-script/Code.gs` | 서버: Gemini 호출, 하루 한도 |
+| `apps-script/Code.gs` | 서버: 로그인, 구글 시트 기록, 쉬는 날, Gemini 호출, 하루 한도 |

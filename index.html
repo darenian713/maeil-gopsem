@@ -14,21 +14,63 @@
       <span class="chip" id="top-student"></span>
       <span class="chip strong" id="top-progress"></span>
       <span class="chip" id="top-timer">00:00</span>
+      <span class="chip sync-state" id="top-sync" hidden></span>
     </div>
     <button class="btn ghost small" id="btn-home" hidden>처음으로</button>
   </header>
 
-  <!-- 첫 화면 -->
-  <main id="screen-start" class="screen">
-    <div class="card start-card">
+  <!-- 로그인 -->
+  <main id="screen-login" class="screen" hidden>
+    <div class="card login-card">
       <h1>오늘의 곱셈 20문제</h1>
-      <p class="muted" id="start-date"></p>
-      <label class="field">
-        <span>내 번호</span>
-        <input id="student-no" type="number" inputmode="numeric" min="1" max="99" placeholder="번호">
-      </label>
-      <button class="btn primary big" id="btn-start">시작하기</button>
-      <p class="muted small" id="start-msg"></p>
+      <p class="muted" id="login-date"></p>
+      <div id="login-pick">
+        <h2>내 번호를 골라요</h2>
+        <div class="no-grid" id="no-grid"></div>
+        <label class="field" id="no-input-wrap" hidden>
+          <span>내 번호</span>
+          <input id="student-no" type="number" inputmode="numeric" min="1" max="99" placeholder="번호">
+          <button class="btn primary big" id="btn-no-ok">다음</button>
+        </label>
+      </div>
+      <div id="login-pin" hidden>
+        <h2><span id="pin-no"></span>번 비밀번호</h2>
+        <div class="pin-dots" id="pin-dots"><i></i><i></i><i></i><i></i></div>
+        <div class="keypad pin-pad" id="pin-pad"></div>
+        <button class="btn ghost" id="btn-pin-back">번호 다시 고르기</button>
+      </div>
+      <p class="login-msg" id="login-msg" aria-live="polite"></p>
+      <p class="muted small" id="login-mode"></p>
+    </div>
+  </main>
+
+  <!-- 첫 화면 (로그인 후) -->
+  <main id="screen-home" class="screen" hidden>
+    <div class="home-wrap">
+      <div class="card home-card">
+        <p class="hello" id="home-hello"></p>
+        <div class="streak" id="home-streak"></div>
+        <p class="muted" id="home-date"></p>
+        <button class="btn primary big" id="btn-start">시작하기</button>
+        <p class="muted small" id="start-msg"></p>
+        <div class="home-foot">
+          <span class="sync-state small" id="home-sync"></span>
+          <button class="btn ghost small" id="btn-logout">로그아웃</button>
+        </div>
+      </div>
+      <div class="card cal-card">
+        <div class="cal-head">
+          <button class="btn ghost small" id="cal-prev" aria-label="지난달">◀</button>
+          <b id="cal-title"></b>
+          <button class="btn ghost small" id="cal-next" aria-label="다음 달">▶</button>
+        </div>
+        <div class="cal" id="cal"></div>
+        <div class="cal-legend small muted">
+          <span><img class="stamp-sm" data-stamp="normal" alt="">한 날</span>
+          <span><img class="stamp-sm" data-stamp="perfect" alt="">만점</span>
+          <span><i class="dot off"></i>쉬는 날</span>
+        </div>
+      </div>
     </div>
   </main>
 
@@ -69,10 +111,11 @@
         <div><b id="res-best">-</b><span>최고 기록</span></div>
       </div>
       <p class="celebrate" id="res-record" hidden>🎉 최고 기록을 넘었어요!</p>
+      <div class="res-streak" id="res-streak"></div>
       <p class="res-mistake" id="res-mistake"></p>
       <h2>문제별 결과 <small class="muted">누르면 내 풀이를 볼 수 있어요</small></h2>
       <div class="res-grid" id="res-grid"></div>
-      <button class="btn primary" id="btn-result-home">처음으로</button>
+      <button class="btn primary" id="btn-result-home">첫 화면으로</button>
     </div>
   </main>
 
