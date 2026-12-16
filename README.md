@@ -23,7 +23,7 @@ npm test
 
 - [x] 1단계 – 풀이와 채점: 문제 만들기, 칸 격자와 펜 입력, 키패드 정답 입력, 결과 화면 (탭에만 저장)
 - [x] 2단계 – 틀린 칸 표시(AI 없이): 칸별 숫자를 키패드로 넣으면 틀린 칸과 실수 유형, 힌트 표시
-- [ ] 3단계 – 손글씨 인식 (Apps Script + Gemini)
+- [x] 3단계 – 손글씨 인식 (Apps Script + Gemini) → 설정 방법: [docs/3단계-설정.md](docs/3단계-설정.md)
 - [ ] 4단계 – 기록과 로그인
 - [ ] 5단계 – 학습 기능
 - [ ] 6단계 – 교사 대시보드와 설정
@@ -38,4 +38,8 @@ npm test
 | `js/grid.js` | 칸별 정답, 칸 비교, 실수 유형 분류, 힌트 |
 | `js/board.js` | 칸 격자 그리기, 펜·지우개·되돌리기, 펜 전용 모드, 틀린 칸·정답 풀이 표시 |
 | `js/storage.js` | 탭 저장소(localStorage), 설정 기본값 |
+| `js/config.js` | Apps Script 웹앱 주소 (API 키는 넣지 않음) |
+| `js/recognizer.js` | AI용 격자 이미지 만들기, 인식 요청, 결과 변환 |
 | `js/app.js` | 화면 흐름 |
+| `ocr-test.html`, `js/ocr-test.js` | 학생 글씨로 인식 정확도 시험 |
+| `apps-script/Code.gs` | 서버: Gemini 호출, 하루 한도 |

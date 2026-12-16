@@ -50,11 +50,32 @@ export const store = {
     set(`wrong:${no}`, all);
   },
 
+  // 3단계: AI 인식 기록 (호출 수, 실패 수, 학생이 고친 칸)
+  getOcrStats: () => get('ocr', { calls: 0, fails: 0, cells: 0, fixes: 0, confusions: {}, byDate: {} }),
+  recordOcr({ date, ok, cells = 0, fixes = [], countCall = true }) {
+    const st = store.getOcrStats();
+    if (countCall) {
+      st.calls++;
+      if (!ok) st.fails++;
+      st.byDate[date] = (st.byDate[date] || 0) + 1;
+    }
+    st.cells += cells;
+    st.fixes += fixes.length;
+    for (const f of fixes) {
+      const k = `${f.read || '빈칸'}→${f.fixed || '빈칸'}`;
+      st.confusions[k] = (st.confusions[k] || 0) + 1;
+    }
+    set('ocr', st);
+  },
+  // 한도를 넘은 날은 다시 부르지 않는다
+  isOcrBlocked: (date) => get('ocrBlocked') === date,
+  blockOcr: (date) => set('ocrBlocked', date),
+
   lastStudent: () => get('lastStudent'),
   setLastStudent: (no) => set('lastStudent', no),
 };
 
-const DEFAULT_SETTINGS = { counts: DEFAULT_COUNTS, studentCounts: {}, maxAttempts: 3, penOnly: true };
+const DEFAULT_SETTINGS = { counts: DEFAULT_COUNTS, studentCounts: {}, maxAttempts: 3, penOnly: true, aiEnabled: true };
 export const settings = {
   all: () => ({ ...DEFAULT_SETTINGS, ...get('settings', {}) }),
   save(patch) { set('settings', { ...get('settings', {}), ...patch }); },

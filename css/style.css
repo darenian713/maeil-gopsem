@@ -172,3 +172,12 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
   .res-grid { grid-template-columns: repeat(4, 1fr); }
   .tool { font-size: .85rem; padding: 6px 8px; }
 }
+
+/* 3단계: AI가 읽는 중 */
+#screen-solve.busy .board-host { opacity: .75; }
+.spinner {
+  display: inline-block; width: 1em; height: 1em; vertical-align: -0.15em; margin-left: 4px;
+  border: 3px solid rgba(199,122,18,.25); border-top-color: var(--warn); border-radius: 50%;
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }

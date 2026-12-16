@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>손글씨 인식 시험 · 매일 곱셈 20</title>
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    #screen-ocr { display: flex; gap: 14px; padding: 14px; }
+    .ocr-side { width: 340px; display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+    .panel { background: #fff; border-radius: 16px; padding: 12px 14px; }
+    .panel h3 { margin: 0 0 6px; font-size: 1rem; }
+    .stat { font-size: 2rem; font-weight: 900; color: var(--primary); }
+    #ai-image { max-width: 100%; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+    table { border-collapse: collapse; width: 100%; font-size: .95rem; }
+    td, th { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: left; }
+    .mark-miss { border: 4px solid #e08a00; }
+    @media (max-aspect-ratio: 1/1) { #screen-ocr { flex-direction: column; } .ocr-side { width: 100%; } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">손글씨 인식 시험</div>
+    <div class="top-info"><span class="chip" id="api-state"></span></div>
+    <a class="btn ghost small" href="index.html" style="color:#fff;text-decoration:none">앱으로</a>
+  </header>
+  <main id="screen-ocr" class="screen">
+    <section class="solve-main">
+      <div class="toolbar">
+        <button class="tool active" data-tool="pen">✏️ 펜</button>
+        <button class="tool" data-tool="eraser">🧽 지우개</button>
+        <button class="tool" id="btn-undo">↩️ 되돌리기</button>
+        <button class="tool" id="btn-clear">🗑️ 전체 지우기</button>
+        <span class="spacer"></span>
+        <select class="tool" id="type-select">
+          <option value="3x1">세 자리 × 한 자리</option>
+          <option value="2x2">두 자리 × 두 자리</option>
+          <option value="3x2">세 자리 × 두 자리</option>
+          <option value="3x3" selected>세 자리 × 세 자리</option>
+        </select>
+        <button class="tool toggle active" id="btn-penonly">🖊️ 펜 전용</button>
+      </div>
+      <div class="board-host" id="board-host"></div>
+      <div class="feedback" id="feedback">정답 풀이를 칸에 바르게 써 주세요. 받아올림은 점선 칸에 써도 돼요. 다 쓰면 <b>인식해 보기</b>를 눌러요.</div>
+    </section>
+    <aside class="ocr-side">
+      <button class="btn primary big" id="btn-run">인식해 보기</button>
+      <button class="btn" id="btn-next">다음 문제</button>
+      <div class="panel">
+        <h3>이번 결과</h3>
+        <div id="this-result" class="muted">아직 없음</div>
+      </div>
+      <div class="panel">
+        <h3>누적 정확도 <small class="muted">(이 탭)</small></h3>
+        <div class="stat" id="acc">-</div>
+        <div class="muted small" id="acc-detail"></div>
+        <table id="conf-table"></table>
+      </div>
+      <div class="panel">
+        <h3>실제 사용 중 학생이 고친 칸 <small class="muted">(이 탭)</small></h3>
+        <div class="small" id="real-stats"></div>
+      </div>
+      <div class="panel">
+        <h3>AI에 보낸 이미지</h3>
+        <img id="ai-image" alt="AI에 보낸 격자 이미지">
+      </div>
+      <button class="btn ghost small" id="btn-export">결과 내려받기 (JSON)</button>
+      <button class="btn ghost small" id="btn-reset">누적 결과 지우기</button>
+    </aside>
+  </main>
+  <script type="module" src="js/ocr-test.js"></script>
+</body>
+</html>

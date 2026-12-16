@@ -3,11 +3,13 @@ import { generateDay, TYPE_INFO } from './problems.js';
 import { classify, emptyValues, MISTAKES } from './grid.js';
 import { Board } from './board.js';
 import { store, settings, todayStr } from './storage.js';
+import { recognizeBoard, isRecognizerOn, diffReadings, RECOGNIZE_MESSAGES } from './recognizer.js';
 
 const $ = (s) => document.querySelector(s);
 const S = {
   no: null, day: null, board: null,
-  phase: 'idle', // solve | cells | solution | done
+  phase: 'idle', // solve | reading | cells | solution | done
+  source: 'manual', aiVals: null,
   answer: '', sel: null, vals: null, lastTick: 0, saveTimer: null,
 };
 
@@ -50,6 +52,7 @@ function feedback(html, kind = '') {
 // ---------- 첫 화면 ----------
 function showStart() {
   S.phase = 'idle';
+  S.readToken = null;
   S.board?.destroy();
   S.board = null;
   S.day = null;
@@ -99,6 +102,7 @@ function start() {
 // ---------- 풀이 화면 ----------
 function showProblem() {
   const p = prob(), i = S.day.idx;
+  S.readToken = null;
   S.board?.destroy();
   S.board = new Board($('#board-host'), p, {
     strokes: S.day.strokes[i] || [],
@@ -125,6 +129,7 @@ function setPhase(phase) {
   renderAnswer();
   renderSideActions();
   $('.toolbar').classList.toggle('disabled', phase !== 'solve');
+  $('#screen-solve').classList.toggle('busy', phase === 'reading');
 }
 
 function renderAnswer() {
@@ -141,9 +146,10 @@ function renderAnswer() {
     box.classList.remove('cellmode');
   }
   const ok = $('#key-ok');
-  if (ok) ok.disabled = S.phase === 'solution' || (S.phase === 'solve' && !S.answer);
+  const off = S.phase === 'solution' || S.phase === 'reading';
+  if (ok) ok.disabled = off || (S.phase === 'solve' && !S.answer);
   for (const k of document.querySelectorAll('#keypad button')) {
-    if (k.id !== 'key-ok') k.disabled = S.phase === 'solution';
+    if (k.id !== 'key-ok') k.disabled = off;
   }
 }
 
@@ -157,7 +163,9 @@ function renderSideActions() {
     b.addEventListener('click', fn);
     box.append(b);
   };
-  if (S.phase === 'cells') {
+  if (S.phase === 'reading') {
+    add('기다리지 않고 직접 넣기', 'ghost', () => { S.readToken = null; enterManual('직접 넣기로 바꿨어요.'); });
+  } else if (S.phase === 'cells') {
     add('칸 확인하기', 'primary', checkCells);
     add('건너뛰고 다시 풀기', 'ghost', skipCells);
   } else if (S.phase === 'solution') {
@@ -231,14 +239,60 @@ function submitAnswer() {
   enterCells(n, maxA);
 }
 
-// ---------- 2단계: 칸별 숫자 입력 → 틀린 칸 표시 ----------
-function enterCells(n, maxA) {
+// ---------- 2·3단계: 칸별 숫자 읽기(AI 또는 직접 입력) → 틀린 칸 표시 ----------
+function aiAvailable() {
+  return isRecognizerOn() && settings.all().aiEnabled && !store.isOcrBlocked(todayStr());
+}
+
+async function enterCells(n, maxA) {
+  S.lastWrong = { n, maxA };
+  if (!aiAvailable()) { enterManual(); return; }
   const i = S.day.idx;
-  S.vals = S.day.cells[i] ? S.day.cells[i].map((row) => [...row]) : emptyValues(S.board.model);
-  S.sel = { r: 0, c: 0 };
+  const token = (S.readToken = {});
+  setPhase('reading');
+  S.board.setLocked(true);
+  feedback(`답이 틀렸어요 (${n}/${maxA}). <b>AI가 풀이 칸을 읽고 있어요…</b> <span class="spinner"></span>`, 'warn');
+  try {
+    const vals = await recognizeBoard(S.board);
+    if (S.readToken !== token || S.day?.idx !== i) return; // 기다리는 동안 다른 데로 갔음
+    store.recordOcr({ date: todayStr(), ok: true });
+    S.source = 'ai';
+    S.aiVals = vals.map((row) => [...row]);
+    const unknown = firstUnknown(vals);
+    openEntry(vals, unknown);
+    feedback(`AI가 읽은 숫자를 칸 위에 <b>보라색</b>으로 적었어요. 잘못 읽은 칸이 있으면 <b>눌러서 고쳐</b> 주세요.`
+      + (unknown ? ' <b>?</b> 칸은 읽지 못한 칸이에요.' : ' 다 맞으면 <b>칸 확인하기</b>를 눌러요.'), 'warn');
+  } catch (err) {
+    if (S.readToken !== token || S.day?.idx !== i) return;
+    store.recordOcr({ date: todayStr(), ok: false });
+    if (err.code === 'limit') store.blockOcr(todayStr());
+    enterManual(RECOGNIZE_MESSAGES[err.code] || RECOGNIZE_MESSAGES.default);
+  }
+}
+
+function enterManual(reason = '') {
+  const i = S.day.idx;
+  const { n, maxA } = S.lastWrong;
+  S.source = 'manual';
+  S.aiVals = null;
+  const vals = S.day.cells[i] ? S.day.cells[i].map((row) => [...row]) : emptyValues(S.board.model);
+  openEntry(vals, { r: 0, c: 0 });
+  feedback(`${reason ? reason + ' ' : ''}답이 틀렸어요 (${n}/${maxA}). 칸에 쓴 숫자를 <b>칸을 누르고 키패드로</b> 똑같이 넣어 주세요. 빈 칸은 그대로 두면 돼요.`, 'warn');
+}
+
+function openEntry(vals, sel) {
+  S.vals = vals;
+  S.sel = sel;
   S.board.showEntry(S.vals, S.sel, (r, c) => { S.sel = { r, c }; S.board.updateEntry(S.sel); renderAnswer(); });
   setPhase('cells');
-  feedback(`답이 틀렸어요 (${n}/${maxA}). 칸에 쓴 숫자를 <b>칸을 누르고 키패드로</b> 똑같이 넣어 주세요. 빈 칸은 그대로 두면 돼요.`, 'warn');
+}
+
+function firstUnknown(vals) {
+  for (let r = 0; r < vals.length; r++) {
+    const c = vals[r].indexOf('?');
+    if (c >= 0) return { r, c };
+  }
+  return null;
 }
 
 function advanceSel() {
@@ -251,6 +305,21 @@ function advanceSel() {
 
 function checkCells() {
   const i = S.day.idx, r = res();
+  const unknown = firstUnknown(S.vals);
+  if (unknown) {
+    S.sel = unknown;
+    S.board.updateEntry(S.sel);
+    renderAnswer();
+    feedback('<b>?</b> 칸에 쓴 숫자를 넣어 주세요. 비어 있는 칸이면 <b>지우기</b>를 눌러요.', 'warn');
+    return;
+  }
+  if (S.source === 'ai' && S.aiVals) {
+    const fixes = diffReadings(S.aiVals, S.vals);
+    const cells = S.vals.length * S.vals[0].length;
+    store.recordOcr({ date: todayStr(), ok: true, cells, fixes, countCall: false });
+    (r.ocr ||= []).push({ fixes: fixes.length, cells });
+    S.aiVals = null;
+  }
   S.day.cells[i] = S.vals.map((row) => [...row]);
   const result = classify(S.board.model, S.vals);
   r.mistakes.push(result.type);
@@ -270,6 +339,7 @@ function checkCells() {
 }
 
 function skipCells() {
+  S.readToken = null;
   S.board.hideEntry();
   setPhase('solve');
   feedback('풀이를 다시 확인하고 답을 넣어요.', 'warn');
@@ -377,7 +447,7 @@ function tick() {
   const dt = Math.min(now - (S.lastTick || now), 5000);
   S.lastTick = now;
   if (!S.day || S.day.finished || $('#screen-solve').hidden || document.hidden) return;
-  if (!['solve', 'cells', 'solution'].includes(S.phase)) return;
+  if (!['solve', 'reading', 'cells', 'solution'].includes(S.phase)) return;
   S.day.elapsedMs += dt;
   res().ms += dt;
   updateTop();
