@@ -405,7 +405,7 @@ export class Board {
           el.className = 'type-cell' + (selected ? ' selected' : '') + (selected && ent.sel.dir === 'right' ? ' to-right' : '')
             + (ent.onSelect ? '' : ' static');
           const v = ent.vals[r]?.[c] || '';
-          if (!v) el.classList.add('empty');
+          if (!v) el.classList.add('blank');
           el.textContent = v;
           el.style.left = (rc.x + 0.96 - BOX_PAD - BOX) * u + 'px';
           el.style.top = (rc.y + ROW_H - BOX_PAD - BOX) * u + 'px';
