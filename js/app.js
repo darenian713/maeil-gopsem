@@ -1,6 +1,6 @@
 // 화면 흐름: 로그인 → 첫 화면(연속 기록·달력) → 풀이(펜 + 키패드) → 결과
 import { generateDay, TYPE_INFO } from './problems.js';
-import { classify, MISTAKES, emptyValues, hasAnyValue } from './grid.js';
+import { classify, compare, MISTAKES, emptyValues, hasAnyValue } from './grid.js';
 import { Board } from './board.js';
 import { store, settings, todayStr } from './storage.js';
 import { api, isServerOn } from './api.js';
@@ -552,6 +552,7 @@ function renderSideActions() {
   };
   if (S.phase === 'solve' && S.mode === 'cells' && S.vals.length > 1) {
     add('다음 줄로 ↓', 'ghost', () => { nextRow(); refreshCells(); });
+    if (!res().attempts.length) add('⚡ 자신 있으면 답만 바로', 'ghost', quickAnswer); // 한 번 틀리면 칸에 차례로
   } else if (S.phase === 'solution') {
     add(S.day.idx + 1 >= S.day.problems.length ? '결과 보기 →' : '다음 문제 →', 'primary', nextProblem);
   }
@@ -655,11 +656,20 @@ function solvedRight() {
   setTimeout(nextProblem, 750);
 }
 
+// 자신 있으면 부분곱은 건너뛰고 마지막 줄(답)만 채워서 낸다
+function quickAnswer() {
+  S.sel = { r: S.vals.length - 1, c: 0 };
+  refreshCells();
+  feedback('⚡ 마지막 줄에 <b>답만</b> 넣고 확인! 틀리면 그때 칸에 차례로 풀어요.');
+}
+
 /** 칸 입력 방식: 칸마다 정답과 비교해서 틀린 칸만 빨갛게 */
 function submitCells() {
   const r = res(), i = S.day.idx;
   const maxA = settings.all().maxAttempts;
   S.day.cells[i] = S.vals.map((row) => [...row]);
+  const R = S.vals.length;
+  if (R > 1 && S.vals.slice(0, -1).every((row) => row.every((v) => v === ''))) { submitQuick(maxA); return; }
   const result = classify(S.board.model, S.vals);
   r.attempts.push({ answer: lastRowAnswer(), at: Date.now() });
   if (!result.wrong.length) { S.board.clearMarks(); solvedRight(); return; }
@@ -678,6 +688,24 @@ function submitCells() {
 }
 
 const PLACE = ['일', '십', '백', '천', '만', '십만', '백만', '천만'];
+
+/** 부분곱 줄을 비우고 답(마지막 줄)만 낸 경우: 답만 채점 */
+function submitQuick(maxA) {
+  const r = res(), R = S.vals.length;
+  r.attempts.push({ answer: lastRowAnswer(), at: Date.now() });
+  const wrong = compare(S.board.model, S.vals).wrong.filter((w) => w.r === R - 1);
+  if (!wrong.length) { S.board.clearMarks(); solvedRight(); return; }
+  const n = r.attempts.length;
+  if (n >= maxA) { failProblem(); return; }
+  saveNow();
+  S.board.setMarks(wrong);
+  S.sel = { r: 0, c: 0 };
+  refreshCells();
+  renderSideActions();
+  const names = wrong.map((x) => PLACE[x.c] + '의 자리').slice(0, 3).join(', ');
+  feedback(`답이 틀렸어요 (${n}/${maxA}). <b>${names}</b>${wrong.length > 3 ? ' 등' : ''}가 달라요.`
+    + '<div class="hint">이번에는 첫째 줄부터 칸에 차례로 풀어 봐요.</div>', 'bad');
+}
 
 /** 펜 방식: 답만 넣으므로 답의 자리별로 비교해서 틀린 자리를 알려 준다 */
 function submitAnswer() {
